@@ -3,6 +3,8 @@ package it.rfmariano.stet.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import it.rfmariano.stet.R
 import it.rfmariano.stet.data.StarterShelfSeed
@@ -70,7 +72,7 @@ class StetUiTest {
         }
         val podiumHeader = composeRule.activity.getString(R.string.shelf_top_podium)
         composeRule.onNodeWithText(podiumHeader).assertIsDisplayed()
-        composeRule.onNodeWithText("Dune").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Dune").onFirst().assertIsDisplayed()
     }
 
     @Test

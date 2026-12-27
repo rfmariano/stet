@@ -243,7 +243,11 @@ private fun DuelHeader(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            DuelModeToggle(mode = mode, onModeChange = onModeChange)
+            DuelModeToggle(
+                mode = mode,
+                onModeChange = onModeChange,
+                modifier = Modifier.width(268.dp),
+            )
             IconButton(onClick = onOpenSettings) {
                 Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.cd_settings))
             }
