@@ -130,7 +130,11 @@ capture() {
         echo "Timed out waiting for $locale/$theme/$scenario ($expected)." >&2
         exit 1
     fi
-    sleep 0.4
+    local settle_seconds=4
+    if [[ "$scenario" == "settings" ]]; then
+        settle_seconds=1
+    fi
+    sleep "$settle_seconds"
     android screen capture --device="$DEVICE" -o "$output"
 }
 

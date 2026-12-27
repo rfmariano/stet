@@ -64,7 +64,7 @@
     <string name="discover_top_themes">Favorite themes</string>
     <string name="discover_top_authors">Favorite authors</string>
     <string name="discover_disliked">Less for you</string>
-    <string name="discover_plan_cta">Build Reading Plan</string>
+    <string name="discover_plan_cta">Reading Plan</string>
     <string name="discover_refresh_cta">Refresh live</string>
     <string name="discover_match_badge">%1$d%% match</string>
     <string name="discover_add_tbr">Save to To Read</string>

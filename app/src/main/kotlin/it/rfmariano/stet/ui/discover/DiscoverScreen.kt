@@ -215,23 +215,24 @@ private fun TasteDnaCard(
         }
 
         Spacer(Modifier.height(14.dp))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(
                 onClick = onOpenReadingPlan,
-                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.discover_plan_cta), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.discover_plan_cta), maxLines = 1)
             }
             if (liveDiscoveryEnabled) {
                 OutlinedButton(
                     onClick = onRefreshLive,
                     enabled = !isRefreshing,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     if (isRefreshing) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
