@@ -1,0 +1,461 @@
+package it.rfmariano.stet.data
+
+import it.rfmariano.stet.domain.ranking.PairwiseRankingEngine
+import it.rfmariano.stet.domain.text.BookTextMatcher
+import it.rfmariano.stet.model.AppSettings
+import it.rfmariano.stet.model.Book
+import it.rfmariano.stet.model.ComparisonOutcome
+import it.rfmariano.stet.model.ComparisonRecord
+import it.rfmariano.stet.model.DiscoveryRecommendation
+import it.rfmariano.stet.model.DismissedRecommendation
+import it.rfmariano.stet.model.LibrarySnapshot
+import it.rfmariano.stet.model.QuickPlaceState
+import it.rfmariano.stet.model.ReadingStatus
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+
+interface LibraryStorage {
+    suspend fun load(): LibrarySnapshot
+    suspend fun save(snapshot: LibrarySnapshot)
+}
+
+data class ImportMergeSummary(
+    val addedCount: Int,
+    val updatedCount: Int,
+    val skippedCount: Int,
+)
+
+data class UndoEntry(
+    val previousSnapshot: LibrarySnapshot,
+    val previousQuickPlace: QuickPlaceState? = null,
+)
+
+/**
+ * Atomic file-backed JSON storage.
+ * Fixes:
+ * - Bug #4: Backs up corrupt JSON before falling back to empty LibrarySnapshot.
+ * - P10: Uses temp file + `fd.sync()` + `Files.move(ATOMIC_MOVE, REPLACE_EXISTING)`.
+ */
+class FileLibraryStorage(
+    private val file: File,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : LibraryStorage {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        prettyPrint = false
+        encodeDefaults = true
+    }
+
+    override suspend fun load(): LibrarySnapshot = withContext(ioDispatcher) {
+        if (!file.exists() || file.length() == 0L) {
+            return@withContext LibrarySnapshot()
+        }
+        try {
+            val content = file.readText(Charsets.UTF_8)
+            json.decodeFromString(LibrarySnapshot.serializer(), content)
+        } catch (_: Exception) {
+            backupCorruptFile()
+            LibrarySnapshot()
+        }
+    }
+
+    override suspend fun save(snapshot: LibrarySnapshot) = withContext(ioDispatcher) {
+        val parent = file.parentFile
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs()
+        }
+        val payload = json.encodeToString(LibrarySnapshot.serializer(), snapshot)
+        val tmpFile = File(parent ?: file.absoluteFile.parentFile, "${file.name}.tmp")
+        FileOutputStream(tmpFile).use { fos ->
+            fos.write(payload.toByteArray(Charsets.UTF_8))
+            fos.flush()
+            fos.fd.sync()
+        }
+        try {
+            Files.move(
+                tmpFile.toPath(),
+                file.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: Exception) {
+            Files.move(
+                tmpFile.toPath(),
+                file.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        }
+    }
+
+    private fun backupCorruptFile() {
+        try {
+            val backup = File(
+                file.parentFile,
+                "${file.name}.corrupt-${System.currentTimeMillis()}.bak",
+            )
+            file.copyTo(backup, overwrite = true)
+        } catch (_: Exception) {
+            // Best-effort backup; never crash during recovery.
+        }
+    }
+}
+
+/**
+ * Thread-safe repository with:
+ * - `ensureLoaded()` guard before every mutation (fixes Bug #4 early-mutation wipe)
+ * - Conflated immediate background writer on `Dispatchers.IO` (P10)
+ * - Opponent-stat reconciliation on `deleteBook` (fixes Bug #5)
+ * - Multi-step undo stack carrying optional `QuickPlaceState` for atomic Quick Place rollback (fixes Bug #6)
+ */
+class BookRepository(
+    private val storage: LibraryStorage,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher),
+) {
+    private val mutex = Mutex()
+    private val loadedDeferred = CompletableDeferred<Unit>()
+    private val writeChannel = Channel<LibrarySnapshot>(Channel.CONFLATED)
+
+    private val _snapshot = MutableStateFlow(LibrarySnapshot())
+    val snapshot: StateFlow<LibrarySnapshot> = _snapshot.asStateFlow()
+
+    private val _isLoaded = MutableStateFlow(false)
+    val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
+
+    private val undoStack = ArrayDeque<UndoEntry>()
+    private val _canUndo = MutableStateFlow(false)
+    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+
+    init {
+        scope.launch {
+            val loaded = storage.load()
+            mutex.withLock {
+                _snapshot.value = loaded
+                _isLoaded.value = true
+                loadedDeferred.complete(Unit)
+            }
+        }
+        scope.launch {
+            for (pending in writeChannel) {
+                try {
+                    storage.save(pending)
+                } catch (_: Exception) {
+                    // Storage failures should not kill the writer loop.
+                }
+            }
+        }
+    }
+
+    suspend fun ensureLoaded() {
+        loadedDeferred.await()
+    }
+
+    /**
+     * Flushes the latest snapshot directly to storage (primarily for tests and lifecycle checkpoints).
+     */
+    suspend fun flush() {
+        ensureLoaded()
+        val current = mutex.withLock { _snapshot.value }
+        storage.save(current)
+    }
+
+    suspend fun addBook(book: Book): Book {
+        var added = book
+        mutate { current ->
+            val existing = findMatchingBook(current.books, book)
+            if (existing != null) {
+                added = existing
+                current
+            } else {
+                current.copy(books = current.books + book)
+            }
+        }
+        return added
+    }
+
+    suspend fun updateBook(bookId: String, transform: (Book) -> Book) {
+        mutate { current ->
+            val updated = current.books.map { if (it.id == bookId) transform(it) else it }
+            current.copy(books = updated)
+        }
+    }
+
+    /**
+     * Removes a book, strips all its comparisons, reconciles surviving opponents'
+     * wins/losses/ties/comparisonCount (Bug #5), and invalidates stale undo entries.
+     */
+    suspend fun deleteBook(bookId: String) {
+        mutate { current ->
+            val remainingBooks = current.books.filterNot { it.id == bookId }
+            val removedComparisons = current.comparisons.filter { it.bookAId == bookId || it.bookBId == bookId }
+            val remainingComparisons = current.comparisons.filterNot { it.bookAId == bookId || it.bookBId == bookId }
+
+            // Tally wins/losses/ties to subtract from surviving opponents
+            val winsDelta = HashMap<String, Int>()
+            val lossesDelta = HashMap<String, Int>()
+            val tiesDelta = HashMap<String, Int>()
+            val countDelta = HashMap<String, Int>()
+
+            for (comp in removedComparisons) {
+                val opponentId = if (comp.bookAId == bookId) comp.bookBId else comp.bookAId
+                countDelta[opponentId] = (countDelta[opponentId] ?: 0) + 1
+                when (comp.outcome) {
+                    ComparisonOutcome.TIE -> tiesDelta[opponentId] = (tiesDelta[opponentId] ?: 0) + 1
+                    ComparisonOutcome.BOOK_A -> {
+                        if (comp.bookAId == opponentId) {
+                            winsDelta[opponentId] = (winsDelta[opponentId] ?: 0) + 1
+                        } else {
+                            lossesDelta[opponentId] = (lossesDelta[opponentId] ?: 0) + 1
+                        }
+                    }
+                    ComparisonOutcome.BOOK_B -> {
+                        if (comp.bookBId == opponentId) {
+                            winsDelta[opponentId] = (winsDelta[opponentId] ?: 0) + 1
+                        } else {
+                            lossesDelta[opponentId] = (lossesDelta[opponentId] ?: 0) + 1
+                        }
+                    }
+                }
+            }
+
+            val reconciledBooks = remainingBooks.map { book ->
+                val dc = countDelta[book.id] ?: 0
+                if (dc == 0) {
+                    book
+                } else {
+                    book.copy(
+                        comparisonCount = (book.comparisonCount - dc).coerceAtLeast(0),
+                        wins = (book.wins - (winsDelta[book.id] ?: 0)).coerceAtLeast(0),
+                        losses = (book.losses - (lossesDelta[book.id] ?: 0)).coerceAtLeast(0),
+                        ties = (book.ties - (tiesDelta[book.id] ?: 0)).coerceAtLeast(0),
+                    )
+                }
+            }
+
+            undoStack.clear()
+            _canUndo.value = false
+
+            current.copy(
+                books = reconciledBooks,
+                comparisons = remainingComparisons,
+            )
+        }
+    }
+
+    suspend fun recordDuel(
+        bookAId: String,
+        bookBId: String,
+        outcome: ComparisonOutcome,
+        previousQuickPlace: QuickPlaceState? = null,
+        overridePlacedRating: Pair<String, Double>? = null,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        var applied = false
+        mutate { current ->
+            val bookA = current.books.firstOrNull { it.id == bookAId } ?: return@mutate current
+            val bookB = current.books.firstOrNull { it.id == bookBId } ?: return@mutate current
+
+            pushUndo(UndoEntry(previousSnapshot = current, previousQuickPlace = previousQuickPlace))
+
+            val result = PairwiseRankingEngine.recordDuel(bookA, bookB, outcome)
+            val record = ComparisonRecord(
+                id = UUID.randomUUID().toString(),
+                bookAId = bookAId,
+                bookBId = bookBId,
+                outcome = outcome,
+                timestampEpochMs = nowEpochMs,
+            )
+
+            val updatedBooks = current.books.map { book ->
+                var next = when (book.id) {
+                    bookAId -> result.updatedA
+                    bookBId -> result.updatedB
+                    else -> book
+                }
+                if (overridePlacedRating != null && next.id == overridePlacedRating.first) {
+                    next = next.copy(
+                        rating = overridePlacedRating.second,
+                        ratingDeviation = minOf(next.ratingDeviation, 150.0),
+                    )
+                }
+                next
+            }
+            applied = true
+            current.copy(
+                books = updatedBooks,
+                comparisons = current.comparisons + record,
+            )
+        }
+        return applied
+    }
+
+    suspend fun undoLastDuel(): UndoEntry? {
+        ensureLoaded()
+        return mutex.withLock {
+            val entry = undoStack.removeLastOrNull() ?: return@withLock null
+            _canUndo.value = undoStack.isNotEmpty()
+            _snapshot.value = entry.previousSnapshot
+            writeChannel.trySend(entry.previousSnapshot)
+            entry
+        }
+    }
+
+    suspend fun importBooks(incoming: List<Book>): ImportMergeSummary {
+        var added = 0
+        var updated = 0
+        var skipped = 0
+
+        mutate { current ->
+            val mutableBooks = current.books.toMutableList()
+            for (book in incoming) {
+                val matchIdx = mutableBooks.indexOfFirst { isSameLibraryBook(it, book) }
+                if (matchIdx < 0) {
+                    mutableBooks.add(book)
+                    added++
+                } else {
+                    val existing = mutableBooks[matchIdx]
+                    val merged = existing.copy(
+                        isbn = existing.isbn.ifBlank { book.isbn },
+                        workKey = existing.workKey.ifBlank { book.workKey },
+                        status = if (existing.status == ReadingStatus.TO_READ && book.status != ReadingStatus.TO_READ) {
+                            book.status
+                        } else {
+                            existing.status
+                        },
+                        starRating = existing.starRating ?: book.starRating,
+                        lastDateRead = existing.lastDateRead.ifBlank { book.lastDateRead },
+                        review = existing.review.ifBlank { book.review },
+                        moods = (existing.moods + book.moods).distinct(),
+                        tags = (existing.tags + book.tags).distinct(),
+                        language = existing.language.ifBlank { book.language },
+                    )
+                    if (merged != existing) {
+                        mutableBooks[matchIdx] = merged
+                        updated++
+                    } else {
+                        skipped++
+                    }
+                }
+            }
+            current.copy(books = mutableBooks)
+        }
+
+        return ImportMergeSummary(
+            addedCount = added,
+            updatedCount = updated,
+            skippedCount = skipped,
+        )
+    }
+
+    suspend fun batchUpdateCovers(updates: Map<String, String>) {
+        if (updates.isEmpty()) return
+        mutate { current ->
+            var changed = false
+            val nextBooks = current.books.map { book ->
+                val newCover = updates[book.id]
+                if (!newCover.isNullOrBlank() && book.coverUrlOverride != newCover) {
+                    changed = true
+                    book.copy(coverUrlOverride = newCover)
+                } else {
+                    book
+                }
+            }
+            if (changed) current.copy(books = nextBooks) else current
+        }
+    }
+
+    suspend fun updateCachedDiscovery(recommendations: List<DiscoveryRecommendation>) {
+        mutate { current ->
+            current.copy(cachedDiscovery = recommendations)
+        }
+    }
+
+    suspend fun dismissRecommendation(rec: DiscoveryRecommendation, nowEpochMs: Long = System.currentTimeMillis()) {
+        mutate { current ->
+            val dismissal = DismissedRecommendation(
+                titleKey = BookTextMatcher.normalizeTitleKey(rec.title),
+                authorSurname = BookTextMatcher.authorSurname(rec.author),
+                cfNodeIndex = rec.cfNodeIndex,
+                timestampEpochMs = nowEpochMs,
+            )
+            current.copy(
+                dismissedRecommendations = current.dismissedRecommendations + dismissal,
+                cachedDiscovery = current.cachedDiscovery.filterNot { it.id == rec.id },
+            )
+        }
+    }
+
+    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        mutate { current ->
+            current.copy(settings = transform(current.settings))
+        }
+    }
+
+    suspend fun replaceSnapshotForDemo(demoSnapshot: LibrarySnapshot) {
+        mutate { current ->
+            undoStack.clear()
+            _canUndo.value = false
+            demoSnapshot.copy(settings = current.settings.copy(demoModeEnabled = true))
+        }
+    }
+
+    suspend fun clearLibraryKeepSettings() {
+        mutate { current ->
+            undoStack.clear()
+            _canUndo.value = false
+            LibrarySnapshot(settings = current.settings.copy(demoModeEnabled = false))
+        }
+    }
+
+    private suspend fun mutate(transform: (LibrarySnapshot) -> LibrarySnapshot) {
+        ensureLoaded()
+        mutex.withLock {
+            val current = _snapshot.value
+            val next = transform(current)
+            if (next != current) {
+                _snapshot.value = next
+                writeChannel.trySend(next)
+            }
+        }
+    }
+
+    private fun pushUndo(entry: UndoEntry) {
+        if (undoStack.size >= 25) {
+            undoStack.removeFirst()
+        }
+        undoStack.addLast(entry)
+        _canUndo.value = true
+    }
+
+    private fun findMatchingBook(books: List<Book>, candidate: Book): Book? =
+        books.firstOrNull { isSameLibraryBook(it, candidate) }
+
+    private fun isSameLibraryBook(a: Book, b: Book): Boolean {
+        val isbnA = BookTextMatcher.isbnCore(a.isbn)
+        val isbnB = BookTextMatcher.isbnCore(b.isbn)
+        if (isbnA.isNotEmpty() && isbnA == isbnB) return true
+        val wkA = BookTextMatcher.normalizeWorkKey(a.workKey)
+        val wkB = BookTextMatcher.normalizeWorkKey(b.workKey)
+        if (wkA.isNotEmpty() && wkA == wkB) return true
+        return BookTextMatcher.isSameAuthor(a.author, b.author) &&
+            BookTextMatcher.isSameWorkTitle(a.title, b.title)
+    }
+}
