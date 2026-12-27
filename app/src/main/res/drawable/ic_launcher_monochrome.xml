@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left book spine at 58% alpha -->
+    <path
+        android:fillColor="#94000000"
+        android:pathData="M30,46.5 A4.5,4.5 0 0,1 34.5,42 H44.5 A4.5,4.5 0 0,1 49,46.5 V72.5 A4.5,4.5 0 0,1 44.5,77 H34.5 A4.5,4.5 0 0,1 30,72.5 Z" />
+    <!-- Right book spine with bookmark notch subtracted -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M54,33.5 A4.5,4.5 0 0,1 58.5,29 H62 V44 L67,40 L72,44 V29 H73.5 A4.5,4.5 0 0,1 78,33.5 V72.5 A4.5,4.5 0 0,1 73.5,77 H58.5 A4.5,4.5 0 0,1 54,72.5 Z" />
+</vector>
