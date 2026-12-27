@@ -45,13 +45,12 @@ object ReadingPlanBuilder {
         val pool = ArrayList<ReadingPlanItem>()
         val seenKeys = HashSet<String>()
 
-        // 1. TBR shelf candidates (if enabled) normalized onto [0..1]
+        // 1. Collect TBR and CF candidates on their shared raw score scale, then normalize jointly
+        // onto a single unified [0.35 .. 1.0] affinity scale (Bug B-10 fix!).
+        val rawPool = ArrayList<Pair<ReadingPlanItem, Double>>()
+
         if (config.includeTbr) {
             val tbrRanked = DiscoveryEngine.rankToReadBacklog(books, graph, cfResult, preferenceModel)
-            val tbrMin = tbrRanked.minOfOrNull { it.score } ?: 0.0
-            val tbrMax = tbrRanked.maxOfOrNull { it.score } ?: 1.0
-            val tbrSpan = (tbrMax - tbrMin).coerceAtLeast(1e-6)
-
             for (entry in tbrRanked) {
                 val b = entry.book
                 val nodeIdx = cfResult?.matchedNodeByBookId?.get(b.id) ?: graph?.matchBook(b) ?: -1
@@ -71,10 +70,8 @@ object ReadingPlanBuilder {
                 val cover = b.coverUrlOverride.ifBlank {
                     if (b.isbn.isNotBlank()) "https://covers.openlibrary.org/b/isbn/${b.isbn}-L.jpg?default=false" else ""
                 }
-                // Unified [0.35 .. 1.0] scale with slight preference bonus for user's own TBR
-                val normAffinity = 0.38 + 0.62 * ((entry.score - tbrMin) / tbrSpan).coerceIn(0.0, 1.0)
 
-                pool.add(
+                rawPool.add(
                     ReadingPlanItem(
                         title = b.title,
                         author = b.author,
@@ -89,14 +86,13 @@ object ReadingPlanBuilder {
                         series = series,
                         seriesPosition = seriesPos,
                         tags = tags.toList(),
-                        affinityScore = normAffinity,
+                        affinityScore = 0.0,
                         reason = entry.reason,
-                    ),
+                    ) to entry.score,
                 )
             }
         }
 
-        // 2. Graph CF candidates normalized onto the exact same [0.35 .. 1.0] scale (Bug B-10 fix!)
         if (graph != null && cfResult != null) {
             val ficPicks = DiscoveryEngine.generateGraphRecommendations(
                 books = books,
@@ -117,16 +113,12 @@ object ReadingPlanBuilder {
                 limit = maxOf(targetCount * 3, 24),
             )
             val allGraphPicks = (ficPicks + nfPicks).distinctBy { it.id }
-            val cfMin = allGraphPicks.minOfOrNull { it.rawScore } ?: 0.0
-            val cfMax = allGraphPicks.maxOfOrNull { it.rawScore } ?: 1.0
-            val cfSpan = (cfMax - cfMin).coerceAtLeast(1e-6)
 
             for (rec in allGraphPicks) {
                 if (config.enforceSeriesOrder && !seriesGuard.isAllowed(rec.series, rec.seriesPosition)) continue
                 val key = "${BookTextMatcher.normalizeTitleKey(rec.title)}|${BookTextMatcher.authorSurname(rec.author)}"
                 if (!seenKeys.add(key)) continue
-                val normAffinity = 0.35 + 0.65 * ((rec.rawScore - cfMin) / cfSpan).coerceIn(0.0, 1.0)
-                pool.add(
+                rawPool.add(
                     ReadingPlanItem(
                         title = rec.title,
                         author = rec.author,
@@ -141,10 +133,25 @@ object ReadingPlanBuilder {
                         series = rec.series,
                         seriesPosition = rec.seriesPosition,
                         tags = rec.tags,
-                        affinityScore = normAffinity,
+                        affinityScore = 0.0,
                         reason = rec.reason,
-                    ),
+                    ) to rec.rawScore,
                 )
+            }
+        }
+
+        if (rawPool.isNotEmpty()) {
+            val globalMin = rawPool.minOf { it.second }
+            val globalMax = rawPool.maxOf { it.second }
+            val span = (globalMax - globalMin).coerceAtLeast(1e-6)
+            for ((item, rawScore) in rawPool) {
+                val baseNorm = if (globalMax - globalMin < 1e-6) {
+                    0.75
+                } else {
+                    0.35 + 0.65 * ((rawScore - globalMin) / span).coerceIn(0.0, 1.0)
+                }
+                val unified = (baseNorm + if (item.isFromTbr) 0.05 else 0.0).coerceAtMost(1.0)
+                pool.add(item.copy(affinityScore = unified))
             }
         }
 

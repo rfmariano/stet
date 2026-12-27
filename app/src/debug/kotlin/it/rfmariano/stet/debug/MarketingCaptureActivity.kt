@@ -1,0 +1,110 @@
+package it.rfmariano.stet.debug
+
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
+import it.rfmariano.stet.StetApp
+import it.rfmariano.stet.data.BookRepository
+import it.rfmariano.stet.data.LibraryStorage
+import it.rfmariano.stet.data.StarterShelfSeed
+import it.rfmariano.stet.model.LibrarySnapshot
+import it.rfmariano.stet.model.ThemeMode
+import it.rfmariano.stet.navigation.HomeTab
+import it.rfmariano.stet.navigation.StetNavHost
+import it.rfmariano.stet.navigation.StetNavKey
+import it.rfmariano.stet.ui.detail.BookDetailViewModel
+import it.rfmariano.stet.ui.discover.DiscoverViewModel
+import it.rfmariano.stet.ui.duel.DuelViewModel
+import it.rfmariano.stet.ui.settings.SettingsViewModel
+import it.rfmariano.stet.ui.shelf.ShelfViewModel
+import it.rfmariano.stet.ui.theme.StetTheme
+import java.util.Locale
+
+/**
+ * Debug-only deterministic capture activity for marketing & README screenshots.
+ *
+ * Launch extras:
+ *   --es locale en|it|es
+ *   --es theme light|dark
+ *   --es scenario shelf|duel|discover|plan|detail|settings
+ */
+class MarketingCaptureActivity : ComponentActivity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        val localeTag = intent?.getStringExtra("locale") ?: "en"
+        val locale = Locale.forLanguageTag(localeTag)
+        Locale.setDefault(locale)
+        val config = Configuration(newBase.resources.configuration)
+        config.setLocale(locale)
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val themeArg = intent.getStringExtra("theme")?.lowercase() ?: "light"
+        val scenario = intent.getStringExtra("scenario")?.lowercase() ?: "shelf"
+        val isDark = themeArg == "dark"
+        val themeMode = if (isDark) ThemeMode.DARK else ThemeMode.LIGHT
+
+        val barStyle = if (isDark) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+
+        val appContainer = (application as StetApp).container
+        val demoSnapshot = StarterShelfSeed.createDemoSnapshot().let { snap ->
+            snap.copy(settings = snap.settings.copy(themeMode = themeMode, dynamicColor = false))
+        }
+        val ephemeralRepo = BookRepository(
+            storage = object : LibraryStorage {
+                override suspend fun load(): LibrarySnapshot = demoSnapshot
+                override suspend fun save(snapshot: LibrarySnapshot) = Unit
+            },
+            scope = lifecycleScope,
+        )
+
+        val shelfVm = ShelfViewModel(ephemeralRepo, appContainer.discoverySource)
+        val duelVm = DuelViewModel(ephemeralRepo)
+        val discoverVm = DiscoverViewModel(
+            ephemeralRepo,
+            appContainer.tasteGraphStore,
+            appContainer.discoverySource,
+            appContainer.previewResolver,
+        )
+        val detailVm = BookDetailViewModel(ephemeralRepo, appContainer.previewResolver)
+        val settingsVm = SettingsViewModel(ephemeralRepo, appContainer.discoverySource, appContainer.googleBooksClient)
+
+        val (initialTab, initialDest, openPlan) = when (scenario) {
+            "duel" -> Triple(HomeTab.DUEL, StetNavKey.Home, false)
+            "discover" -> Triple(HomeTab.DISCOVER, StetNavKey.Home, false)
+            "plan" -> Triple(HomeTab.DISCOVER, StetNavKey.Home, true)
+            "detail" -> Triple(HomeTab.SHELF, StetNavKey.BookDetail("demo-1"), false)
+            "settings" -> Triple(HomeTab.SHELF, StetNavKey.Settings, false)
+            else -> Triple(HomeTab.SHELF, StetNavKey.Home, false)
+        }
+
+        setContent {
+            StetTheme(themeMode = themeMode, dynamicColor = false) {
+                StetNavHost(
+                    shelfViewModel = shelfVm,
+                    duelViewModel = duelVm,
+                    discoverViewModel = discoverVm,
+                    detailViewModel = detailVm,
+                    settingsViewModel = settingsVm,
+                    initialTab = initialTab,
+                    initialDestination = initialDest,
+                    openPlanSheetInitially = openPlan,
+                )
+            }
+        }
+    }
+}

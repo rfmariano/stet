@@ -53,12 +53,12 @@ data class TasteBookNode(
  */
 class TasteGraph private constructor(
     val nodes: Array<TasteBookNode>,
-    private val tagVocab: Array<String>,
-    private val tagOffsets: IntArray,
-    private val tagIds: ByteArray,
-    private val edgeOffsets: IntArray,
-    private val edgeTargets: ShortArray,
-    private val edgeWeights: ShortArray,
+    @PublishedApi internal val tagVocab: Array<String>,
+    @PublishedApi internal val tagOffsets: IntArray,
+    @PublishedApi internal val tagIds: ByteArray,
+    @PublishedApi internal val edgeOffsets: IntArray,
+    @PublishedApi internal val edgeTargets: ShortArray,
+    @PublishedApi internal val edgeWeights: ShortArray,
     private val isbnKeys: LongArray,
     private val isbnBookIds: ShortArray,
     private val surnameRanges: HashMap<String, Long>,

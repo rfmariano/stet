@@ -1,0 +1,148 @@
+<resources>
+    <string name="app_name">Stet</string>
+
+    <string name="tab_shelf">Estantería</string>
+    <string name="tab_duel">Duelo</string>
+    <string name="tab_discover">Para ti</string>
+    <string name="cd_settings">Ajustes</string>
+    <string name="cd_back">Atrás</string>
+    <string name="cd_add_book">Añadir libro</string>
+    <string name="cd_clear_search">Limpiar búsqueda</string>
+
+    <string name="shelf_title">Tu estantería</string>
+    <string name="shelf_top_podium">Lo mejor de tu estantería</string>
+    <string name="shelf_search_hint">Buscar título, autor o tono…</string>
+    <string name="shelf_empty_title">Empieza tu estantería</string>
+    <string name="shelf_empty_body">Importa tu historial de StoryGraph o añade libros manualmente y resuelve tus favoritos con duelos rápidos.</string>
+    <string name="shelf_cta_import">Importar CSV StoryGraph</string>
+    <string name="shelf_cta_add">Añadir libro</string>
+    <string name="shelf_no_matches">Ningún libro coincide con tus filtros.</string>
+    <string name="shelf_duels_count">%1$d duelos</string>
+    <string name="shelf_rank_badge">#%1$d</string>
+
+    <string name="status_all">Todos</string>
+    <string name="status_read">Leídos</string>
+    <string name="status_reading">Leyendo</string>
+    <string name="status_to_read">Por leer</string>
+    <string name="status_dnf">Abandonados</string>
+
+    <string name="sort_rank">Clasificación</string>
+    <string name="sort_recent">Leídos recientes</string>
+    <string name="sort_title">Título</string>
+    <string name="sort_author">Autor</string>
+    <string name="sort_added">Añadidos recientes</string>
+
+    <string name="tier_masterpiece">Obra maestra</string>
+    <string name="tier_standout">Sobresaliente</string>
+    <string name="tier_great">Muy bueno</string>
+    <string name="tier_good">Bueno</string>
+    <string name="tier_mixed">Mixto</string>
+
+    <string name="duel_title">Arena de duelos</string>
+    <string name="duel_mode_swiss">Duelo Swiss</string>
+    <string name="duel_mode_quick_place">Ubicar</string>
+    <string name="duel_prompt">¿Qué libro te marcó más?</string>
+    <string name="duel_quick_place_progress">Ubicando %1$s · Paso %2$d de %3$d</string>
+    <string name="duel_action_undo">Deshacer</string>
+    <string name="duel_action_tie">Empate</string>
+    <string name="duel_action_skip">Saltar</string>
+    <string name="duel_need_two_title">Necesitas al menos dos libros leídos</string>
+    <string name="duel_need_two_body">Marca al menos dos libros como Leídos para empezar los duelos.</string>
+    <string name="duel_quick_place_pick">Elige un libro para ubicar</string>
+    <string name="duel_quick_place_done">%1$s ubicado en tu estantería</string>
+    <string name="duel_undone">Último duelo deshecho</string>
+
+    <string name="discover_title">Para ti</string>
+    <string name="discover_taste_dna">ADN lector</string>
+    <string name="discover_top_themes">Temas favoritos</string>
+    <string name="discover_top_authors">Autores favoritos</string>
+    <string name="discover_disliked">Menos afines</string>
+    <string name="discover_plan_cta">Plan de lectura</string>
+    <string name="discover_refresh_cta">Actualizar</string>
+    <string name="discover_match_badge">%1$d%% afín</string>
+    <string name="discover_add_tbr">Guardar en Por leer</string>
+    <string name="discover_dismiss">No me interesa</string>
+    <string name="discover_preview">Vista previa</string>
+    <string name="discover_empty">Añade y compara algunos libros leídos para activar recomendaciones del grafo local.</string>
+    <string name="discover_graph_loading">Cargando grafo local…</string>
+
+    <string name="filter_all">Todos</string>
+    <string name="filter_fiction">Ficción</string>
+    <string name="filter_non_fiction">No ficción</string>
+    <string name="filter_new_authors">Nuevos autores</string>
+    <string name="filter_award_winners">Premiados</string>
+    <string name="filter_classics">Clásicos</string>
+    <string name="filter_series_next">Siguientes</string>
+
+    <string name="plan_title">Plan de lectura</string>
+    <string name="plan_books_count">Libros: %1$d</string>
+    <string name="plan_fiction_ratio">Ficción: %1$d%%</string>
+    <string name="plan_include_tbr">Incluir mi lista Por leer</string>
+    <string name="plan_series_guard">Respetar orden de sagas</string>
+    <string name="plan_diverse_countries">Variar países y épocas</string>
+    <string name="plan_regenerate">Regenerar plan</string>
+    <string name="plan_add_all_tbr">Guardar en Por leer</string>
+    <string name="plan_tbr_badge">En tu lista</string>
+    <string name="plan_summary">%1$d ficción · %2$d no ficción · %3$d de TBR · %4$d premiados</string>
+
+    <string name="detail_title">Detalle del libro</string>
+    <string name="detail_quick_place">Ubicar en estantería</string>
+    <string name="detail_status">Estado de lectura</string>
+    <string name="detail_notes">Notas y reseña</string>
+    <string name="detail_notes_hint">Escribe una nota personal…</string>
+    <string name="detail_save_notes">Guardar nota</string>
+    <string name="detail_play_preview">Vista previa en Google Play Libros</string>
+    <string name="detail_delete">Eliminar libro</string>
+    <string name="detail_delete_confirm_title">¿Eliminar este libro?</string>
+    <string name="detail_delete_confirm_body">Sus duelos también se ajustarán en las estadísticas de los rivales.</string>
+    <string name="detail_duel_record">%1$dV – %2$dD – %3$dE</string>
+    <string name="detail_elo">Puntuación %1$d</string>
+
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_library_section">Biblioteca e importación</string>
+    <string name="settings_import_csv">Importar CSV StoryGraph</string>
+    <string name="settings_sync_covers">Sincronizar portadas</string>
+    <string name="settings_sources_section">Fuentes de libros y portadas</string>
+    <string name="settings_search_source">Fuente de búsqueda</string>
+    <string name="settings_cover_source">Fuente de portadas</string>
+    <string name="settings_google_key">Clave API Google Books (opcional)</string>
+    <string name="settings_test_key">Probar</string>
+    <string name="settings_live_discovery">Descubrimiento en línea</string>
+    <string name="settings_appearance_section">Apariencia</string>
+    <string name="settings_theme">Tema</string>
+    <string name="settings_theme_system">Sistema</string>
+    <string name="settings_theme_light">Claro</string>
+    <string name="settings_theme_dark">Oscuro</string>
+    <string name="settings_dynamic_color">Color dinámico</string>
+    <string name="settings_debug_section">Herramientas de depuración</string>
+    <string name="settings_load_demo">Cargar biblioteca demo</string>
+    <string name="settings_clear_library">Vaciar biblioteca</string>
+
+    <string name="source_open_library">Open Library</string>
+    <string name="source_apple_books">Apple Books</string>
+    <string name="source_google_books">Google Books</string>
+    <string name="source_none">Solo sin conexión</string>
+
+    <string name="modal_import_title">Importar CSV StoryGraph</string>
+    <string name="modal_import_prior_fresh">Inicio en igualdad (1500)</string>
+    <string name="modal_import_prior_soft">Orden inicial por estrellas</string>
+    <string name="modal_import_pick_file">Elegir archivo CSV</string>
+    <string name="modal_add_book_title">Añadir libro</string>
+    <string name="modal_add_search_hint">Buscar en línea o escribir título…</string>
+    <string name="modal_add_title_label">Título</string>
+    <string name="modal_add_author_label">Autor</string>
+    <string name="modal_add_isbn_label">ISBN (opcional)</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_save">Guardar</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="action_close">Cerrar</string>
+
+    <string name="snack_imported">Importados %1$d libros nuevos (%2$d actualizados)</string>
+    <string name="snack_import_failed">No se pudo leer el archivo CSV</string>
+    <string name="snack_added_tbr">%1$s guardado en Por leer</string>
+    <string name="snack_book_added">Añadido %1$s</string>
+    <string name="snack_book_deleted">Eliminado %1$s</string>
+    <string name="snack_covers_synced">Actualizadas %1$d portadas</string>
+    <string name="snack_key_valid">Clave de Google Books verificada</string>
+    <string name="snack_key_invalid">La clave de Google Books no es válida</string>
+</resources>

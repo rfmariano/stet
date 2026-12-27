@@ -1,0 +1,95 @@
+package it.rfmariano.stet.ui
+
+import it.rfmariano.stet.data.BookRepository
+import it.rfmariano.stet.data.InMemoryLibraryStorage
+import it.rfmariano.stet.data.source.BookDiscoverySource
+import it.rfmariano.stet.model.Book
+import it.rfmariano.stet.model.BookSearchResult
+import it.rfmariano.stet.model.ComparisonOutcome
+import it.rfmariano.stet.model.LibrarySnapshot
+import it.rfmariano.stet.model.ReadingStatus
+import it.rfmariano.stet.model.ShelfSort
+import it.rfmariano.stet.ui.duel.DuelMode
+import it.rfmariano.stet.ui.duel.DuelViewModel
+import it.rfmariano.stet.ui.shelf.ShelfViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ViewModelsTest {
+
+    private val testDispatcher = UnconfinedTestDispatcher()
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private val noopSource = object : BookDiscoverySource {
+        override suspend fun searchBooks(query: String, limit: Int, language: String) = emptyList<BookSearchResult>()
+        override suspend fun searchBySubject(subject: String, limit: Int, language: String) = emptyList<BookSearchResult>()
+        override suspend fun findCoverUrl(title: String, author: String, isbn: String) = null
+    }
+
+    @Test
+    fun shelfViewModel_caseInsensitiveMoodSearchAndNormalizedDateSort() = runTest(testDispatcher) {
+        val books = listOf(
+            Book("1", "Dune", "Frank Herbert", status = ReadingStatus.READ, lastDateRead = "2025/11/01", moods = listOf("Adventurous")),
+            Book("2", "Piranesi", "Susanna Clarke", status = ReadingStatus.READ, lastDateRead = "2025-12-05", moods = listOf("Mysterious")),
+            Book("3", "Hyperion", "Dan Simmons", status = ReadingStatus.READ, lastDateRead = "2026/01/10", moods = listOf("Tense")),
+        )
+        val repo = BookRepository(InMemoryLibraryStorage(LibrarySnapshot(books = books)), testDispatcher, backgroundScope)
+        val vm = ShelfViewModel(repo, noopSource, testDispatcher)
+
+        // Case-insensitive mood search
+        vm.setSearchQuery("MYSTERIOUS")
+        val moodState = vm.uiState.first { it.isLoaded && it.searchQuery == "MYSTERIOUS" }
+        assertEquals(listOf("Piranesi"), moodState.filteredItems.map { it.book.title })
+
+        // Mixed YYYY/MM/DD vs YYYY-MM-DD sort
+        vm.setSearchQuery("")
+        vm.setSort(ShelfSort.RECENTLY_READ)
+        val sortedState = vm.uiState.first { it.isLoaded && it.searchQuery.isEmpty() && it.sort == ShelfSort.RECENTLY_READ }
+        assertEquals(listOf("Hyperion", "Piranesi", "Dune"), sortedState.filteredItems.map { it.book.title })
+    }
+
+    @Test
+    fun duelViewModel_quickPlaceUndoRestoresQuickPlaceState() = runTest(testDispatcher) {
+        val books = listOf(
+            Book("1", "Dune", "Frank Herbert", status = ReadingStatus.READ, rating = 1700.0),
+            Book("2", "Piranesi", "Susanna Clarke", status = ReadingStatus.READ, rating = 1600.0),
+            Book("3", "New Book", "Author", status = ReadingStatus.READ, rating = 1500.0),
+        )
+        val repo = BookRepository(InMemoryLibraryStorage(LibrarySnapshot(books = books)), testDispatcher, backgroundScope)
+        val vm = DuelViewModel(repo, testDispatcher)
+
+        vm.startQuickPlaceForBook("3")
+        val initialQp = vm.uiState.first { it.mode == DuelMode.QUICK_PLACE && it.quickPlaceState != null }
+        assertNotNull(initialQp.bookA)
+        assertNotNull(initialQp.bookB)
+        assertEquals(1, initialQp.quickPlaceState!!.step)
+
+        vm.submitChoice(ComparisonOutcome.BOOK_A)
+        assertEquals(1, repo.snapshot.value.comparisons.size)
+        vm.undoLastDuel()
+
+        val restored = vm.uiState.first { it.mode == DuelMode.QUICK_PLACE && it.quickPlaceState?.step == 1 }
+        assertEquals("3", restored.quickPlaceState?.targetBookId)
+        assertEquals(0, repo.snapshot.value.comparisons.size)
+    }
+}

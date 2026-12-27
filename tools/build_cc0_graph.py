@@ -265,6 +265,7 @@ def parse_ol_dumps(cache_dir: Path, session: requests.Session, target_works: int
     print("[stage 1] Parsing Open Library ratings...")
     rating_sum: dict[str, float] = defaultdict(float)
     rating_cnt: dict[str, int] = defaultdict(int)
+    edition_to_work: dict[str, str] = {}
     with gzip.open(ratings_path, "rt", encoding="utf-8", errors="ignore") as f:
         for line in f:
             parts = line.rstrip("\n").split("\t")
@@ -273,12 +274,15 @@ def parse_ol_dumps(cache_dir: Path, session: requests.Session, target_works: int
             wk = parts[0].strip()
             if not wk.startswith("/works/OL"):
                 continue
+            wk_short = wk[7:]
+            ed = parts[1].strip()
+            if ed.startswith("/books/OL"):
+                edition_to_work[ed] = wk_short
             try:
                 val = float(parts[2])
             except ValueError:
                 continue
             if 1.0 <= val <= 5.0:
-                wk_short = wk[7:]
                 rating_sum[wk_short] += val
                 rating_cnt[wk_short] += 1
     print(f"  ratings works: {len(rating_cnt):,}")
@@ -292,8 +296,13 @@ def parse_ol_dumps(cache_dir: Path, session: requests.Session, target_works: int
                 continue
             wk = parts[0].strip()
             if wk.startswith("/works/OL"):
-                rlog_cnt[wk[7:]] += 1
-    print(f"  reading-log works: {len(rlog_cnt):,}")
+                wk_short = wk[7:]
+                rlog_cnt[wk_short] += 1
+                if len(parts) > 1:
+                    ed = parts[1].strip()
+                    if ed.startswith("/books/OL") and ed not in edition_to_work:
+                        edition_to_work[ed] = wk_short
+    print(f"  reading-log works: {len(rlog_cnt):,}, edition->work map: {len(edition_to_work):,}")
 
     print("[stage 1] Parsing Open Library lists...")
     raw_lists: list[tuple[str, list[str]]] = []
@@ -318,12 +327,15 @@ def parse_ol_dumps(cache_dir: Path, session: requests.Session, target_works: int
             works_in_list: list[str] = []
             seen_local: set[str] = set()
             for seed in seeds:
-                url = seed.get("url", "") if isinstance(seed, dict) else str(seed)
+                url = (seed.get("key") or seed.get("url") or "") if isinstance(seed, dict) else str(seed)
+                wk = ""
                 if url.startswith("/works/OL") and url.endswith("W"):
                     wk = url[7:]
-                    if wk not in seen_local:
-                        seen_local.add(wk)
-                        works_in_list.append(wk)
+                elif url.startswith("/books/OL"):
+                    wk = edition_to_work.get(url, "")
+                if wk and wk not in seen_local:
+                    seen_local.add(wk)
+                    works_in_list.append(wk)
             if 2 <= len(works_in_list) <= 500:
                 raw_lists.append((creator, works_in_list))
                 creator_list_counts[creator] += 1

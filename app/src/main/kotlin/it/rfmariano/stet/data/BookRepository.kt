@@ -77,31 +77,33 @@ class FileLibraryStorage(
         }
     }
 
-    override suspend fun save(snapshot: LibrarySnapshot) = withContext(ioDispatcher) {
-        val parent = file.parentFile
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs()
-        }
-        val payload = json.encodeToString(LibrarySnapshot.serializer(), snapshot)
-        val tmpFile = File(parent ?: file.absoluteFile.parentFile, "${file.name}.tmp")
-        FileOutputStream(tmpFile).use { fos ->
-            fos.write(payload.toByteArray(Charsets.UTF_8))
-            fos.flush()
-            fos.fd.sync()
-        }
-        try {
-            Files.move(
-                tmpFile.toPath(),
-                file.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-        } catch (_: Exception) {
-            Files.move(
-                tmpFile.toPath(),
-                file.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-            )
+    override suspend fun save(snapshot: LibrarySnapshot) {
+        withContext(ioDispatcher) {
+            val parent = file.parentFile
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs()
+            }
+            val payload = json.encodeToString(LibrarySnapshot.serializer(), snapshot)
+            val tmpFile = File(parent ?: file.absoluteFile.parentFile, "${file.name}.tmp")
+            FileOutputStream(tmpFile).use { fos ->
+                fos.write(payload.toByteArray(Charsets.UTF_8))
+                fos.flush()
+                fos.fd.sync()
+            }
+            try {
+                Files.move(
+                    tmpFile.toPath(),
+                    file.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: Exception) {
+                Files.move(
+                    tmpFile.toPath(),
+                    file.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
         }
     }
 
