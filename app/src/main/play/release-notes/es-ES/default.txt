@@ -1,0 +1,1 @@
+Primera versión de Stet: clasificación privada de libros en el dispositivo con duelos, Ubicación Rápida, recomendaciones con grafo CC0, Plan de lectura e importación CSV de StoryGraph.

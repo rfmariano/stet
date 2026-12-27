@@ -1,0 +1,1 @@
+Prima versione di Stet: classifica privata dei libri sul dispositivo con duelli, Posizionamento Rapido, scoperte con grafo CC0, Piano di lettura e importazione CSV da StoryGraph.

@@ -1,0 +1,18 @@
+Classifica i tuoi libri senza stelline né account.
+
+Stet è un'app privata e on-device per classificare e scoprire libri su Android. Invece di scegliere tra 3,5 o 4 stelle, confronta due libri alla volta in rapidi duelli per costruire la tua libreria classificata e il tuo profilo di gusto.
+
+Costruisci la tua libreria personale
+• Confronta i libri testa a testa con duelli Glicko
+• Posiziona un nuovo libro in pochi tocchi con Posizionamento Rapido
+• Filtra tra Letti, In lettura, Da leggere e Abbandonati
+• Importa la cronologia direttamente dal CSV di StoryGraph
+
+Scopri la tua prossima lettura in privato
+• Esplora il tuo DNA letterario: temi preferiti, autori e segnali negativi
+• Ricevi consigli anche offline grazie a un grafo di pubblico dominio CC0 integrato
+• Crea piani di lettura bilanciati con ordine delle serie, equilibrio narrativa/saggistica e varietà
+• Cerca copertine, edizioni localizzate e anteprime Google Play Libri su Open Library, Apple Books e Google Books
+
+Privata per scelta
+Libreria, classifiche e note restano sul tuo dispositivo senza account né tracciamento.

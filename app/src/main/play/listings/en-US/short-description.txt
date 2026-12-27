@@ -1,0 +1,1 @@
+Private, on-device book ranking with duels, taste graphs, and reading plans.

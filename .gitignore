@@ -13,3 +13,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+keystore.properties
+tools/.venv/
+tools/.cache/
+tools/__pycache__/

@@ -1,0 +1,1 @@
+Initial release of Stet: private on-device book ranking with pairwise duels, Quick Place, CC0 taste graph discovery, Reading Plan Builder, and StoryGraph CSV import.
