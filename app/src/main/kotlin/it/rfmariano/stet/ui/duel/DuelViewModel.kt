@@ -186,9 +186,16 @@ class DuelViewModel(
         viewModelScope.launch {
             actionMutex.withLock {
                 val entry = repository.undoLastDuel() ?: return@withLock
-                if (entry.previousQuickPlace != null) {
-                    _mode.value = DuelMode.QUICK_PLACE
-                    _quickPlace.value = entry.previousQuickPlace
+                val prevQp = entry.previousQuickPlace
+                if (prevQp != null) {
+                    val byId = repository.snapshot.value.books.associateBy { it.id }
+                    if (byId[prevQp.targetBookId]?.status == ReadingStatus.READ &&
+                        prevQp.pivotBookId != null &&
+                        byId[prevQp.pivotBookId]?.status == ReadingStatus.READ
+                    ) {
+                        _mode.value = DuelMode.QUICK_PLACE
+                        _quickPlace.value = prevQp
+                    }
                 }
                 onUndone()
             }

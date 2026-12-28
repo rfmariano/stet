@@ -21,13 +21,28 @@ class CompositeBookDiscoverySource(
     private val coverSourceProvider: () -> BookSourcePreference,
 ) : BookDiscoverySource {
 
-    override suspend fun searchBooks(query: String, limit: Int, language: String): List<BookSearchResult> {
-        val order = orderedSources(searchSourceProvider())
-        for (source in order) {
-            val results = source.searchBooks(query, limit, language)
-            if (results.isNotEmpty()) return results
+    override suspend fun searchBooks(query: String, limit: Int, language: String): List<BookSearchResult> =
+        when (val outcome = searchBooksWithStatus(query, limit, language)) {
+            is BookSearchOutcome.Success -> outcome.results
+            else -> emptyList()
         }
-        return emptyList()
+
+    override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String): BookSearchOutcome {
+        val pref = searchSourceProvider()
+        if (pref == BookSourcePreference.NONE) return BookSearchOutcome.OfflineDisabled
+        val order = orderedSources(pref)
+        var anySucceeded = false
+        for (source in order) {
+            when (val outcome = source.searchBooksWithStatus(query, limit, language)) {
+                is BookSearchOutcome.Success -> {
+                    anySucceeded = true
+                    if (outcome.results.isNotEmpty()) return outcome
+                }
+                BookSearchOutcome.OfflineDisabled -> Unit
+                BookSearchOutcome.Failed -> Unit
+            }
+        }
+        return if (anySucceeded) BookSearchOutcome.Success(emptyList()) else BookSearchOutcome.Failed
     }
 
     override suspend fun searchBySubject(subject: String, limit: Int, language: String): List<BookSearchResult> {

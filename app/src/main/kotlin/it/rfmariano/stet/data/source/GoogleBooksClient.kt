@@ -20,12 +20,18 @@ class GoogleBooksClient(
     private val apiKeyProvider: () -> String = { "" },
 ) : BookDiscoverySource {
 
-    override suspend fun searchBooks(query: String, limit: Int, language: String): List<BookSearchResult> {
+    override suspend fun searchBooks(query: String, limit: Int, language: String): List<BookSearchResult> =
+        when (val outcome = searchBooksWithStatus(query, limit, language)) {
+            is BookSearchOutcome.Success -> outcome.results
+            else -> emptyList()
+        }
+
+    override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String): BookSearchOutcome {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.isEmpty()) return BookSearchOutcome.Success(emptyList())
         val url = buildUrl(q = trimmed, limit = limit.coerceIn(1, 20), language = language)
-        val root = http.getJsonObject(url) ?: return emptyList()
-        return parseVolumes(root)
+        val root = http.getJsonObject(url) ?: return BookSearchOutcome.Failed
+        return BookSearchOutcome.Success(parseVolumes(root))
     }
 
     override suspend fun searchBySubject(subject: String, limit: Int, language: String): List<BookSearchResult> {

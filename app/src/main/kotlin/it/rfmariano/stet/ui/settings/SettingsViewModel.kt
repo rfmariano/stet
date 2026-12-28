@@ -43,6 +43,8 @@ class SettingsViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
+    val isLoaded: StateFlow<Boolean> = repository.isLoaded
+
     val settings: StateFlow<AppSettings> = repository.snapshot
         .map { it.settings }
         .distinctUntilChanged()

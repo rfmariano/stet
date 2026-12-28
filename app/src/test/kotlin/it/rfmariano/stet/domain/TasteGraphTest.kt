@@ -162,6 +162,30 @@ class TasteGraphTest {
         // Sequel titles must never collide
         assertEquals(false, BookTextMatcher.isSameWorkTitle("Dune", "Dune Messiah"))
         assertEquals(false, BookTextMatcher.isSameWorkTitle("Foundation", "Foundation and Empire"))
+
+        // Different series books sharing a colon/dash prefix must never collide
+        assertEquals(false, BookTextMatcher.isSameWorkTitle("Star Wars: Thrawn", "Star Wars: Heir to the Empire"))
+        assertEquals(false, BookTextMatcher.isSameWorkTitle("Star Wars: Thrawn", "Star Wars: Thrawn: Alliances"))
+        assertEquals(false, BookTextMatcher.isSameWorkTitle("Mistborn: The Final Empire", "Mistborn: The Well of Ascension"))
+        assertEquals(false, BookTextMatcher.isSameWorkTitle("Harry Potter: Volume 1", "Harry Potter: Volume 2"))
+
+        // Matching subtitles, series parentheticals, missing subtitle, or generic subtitle still match
+        assertEquals(true, BookTextMatcher.isSameWorkTitle("Star Wars: Thrawn", "Star Wars: Thrawn (Thrawn, #1)"))
+        assertEquals(true, BookTextMatcher.isSameWorkTitle("Sapiens", "Sapiens: A Brief History of Humankind"))
+        assertEquals(true, BookTextMatcher.isSameWorkTitle("The Goldfinch: A Novel", "The Goldfinch: Pulitzer Edition"))
+    }
+
+    @Test
+    fun tasteGraph_doesNotMatchDifferentSubtitleSeriesBookToWrongNode() {
+        val graph = TasteGraph.fromSynthetic(
+            nodes = listOf(
+                TasteBookNode(0, "Star Wars: Heir to the Empire", "Timothy Zahn", "9780553296129", "OL1W", 1991, 4.2, 5000, "United States", "Thrawn", 1.0, 0),
+            ),
+            tagsPerNode = listOf(listOf("science-fiction")),
+            edgesPerNode = listOf(emptyList()),
+        )
+        assertEquals(0, graph.matchBook("Star Wars: Heir to the Empire", "Timothy Zahn"))
+        assertEquals(-1, graph.matchBook("Star Wars: Thrawn", "Timothy Zahn"))
     }
 
     @Test

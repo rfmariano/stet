@@ -14,9 +14,12 @@ import kotlinx.serialization.json.JsonObject
 class PlayBooksPreviewResolver(
     private val http: HttpJsonClient,
     private val apiKeyProvider: () -> String = { "" },
+    private val allowNetworkProvider: () -> Boolean = { true },
 ) {
     private val concurrencyGate = Semaphore(permits = 2)
     private val cache = ConcurrentHashMap<String, String>()
+
+    fun isNetworkAllowed(): Boolean = allowNetworkProvider()
 
     suspend fun resolvePreviewUrl(
         title: String,
@@ -24,13 +27,24 @@ class PlayBooksPreviewResolver(
         isbn: String = "",
         language: String = "",
     ): String? {
-        val cacheKey = BookTextMatcher.isbnCore(isbn).ifEmpty {
-            "${BookTextMatcher.normalizeTitleKey(title)}|${BookTextMatcher.authorSurname(author)}|${language.take(2)}"
+        if (!allowNetworkProvider()) return null
+
+        val cleanIsbn = isbn.filter { it in '0'..'9' || it == 'X' || it == 'x' }.uppercase()
+        val key = apiKeyProvider().trim()
+        val fallbackUrl = buildFallbackSearchUrl(title = title, author = author, cleanIsbn = cleanIsbn)
+
+        // Google Books API rejects keyless requests with HTTP 429 (daily quota 0).
+        // Without an API key, open Google Play Books search directly without wasted API calls.
+        if (key.isEmpty()) {
+            return fallbackUrl
         }
-        cache[cacheKey]?.let { return it.ifEmpty { null } }
+
+        val cacheKey = BookTextMatcher.isbnCore(isbn).ifEmpty {
+            "${BookTextMatcher.normalizeDistinctTitleKey(title)}|${BookTextMatcher.authorSurname(author)}|${language.take(2)}"
+        }
+        cache[cacheKey]?.let { return it }
 
         val resolved = concurrencyGate.withPermit {
-            val cleanIsbn = isbn.filter { it in '0'..'9' || it == 'X' || it == 'x' }.uppercase()
             val query = if (cleanIsbn.length == 10 || cleanIsbn.length == 13) {
                 "isbn:$cleanIsbn"
             } else {
@@ -46,10 +60,7 @@ class PlayBooksPreviewResolver(
             if (lang.isNotEmpty() && cleanIsbn.isEmpty()) {
                 sb.append("&langRestrict=").append(lang)
             }
-            val key = apiKeyProvider().trim()
-            if (key.isNotEmpty()) {
-                sb.append("&key=").append(HttpJsonClient.encodeQuery(key))
-            }
+            sb.append("&key=").append(HttpJsonClient.encodeQuery(key))
 
             val root = http.getJsonObject(sb.toString()) ?: return@withPermit null
             val items = root.arr("items") ?: return@withPermit null
@@ -75,7 +86,23 @@ class PlayBooksPreviewResolver(
             }
             null
         }
-        cache[cacheKey] = resolved.orEmpty()
-        return resolved
+        if (!resolved.isNullOrBlank()) {
+            cache[cacheKey] = resolved
+            return resolved
+        }
+        return fallbackUrl
+    }
+
+    companion object {
+        internal fun isExactPreviewUrl(url: String): Boolean =
+            url.contains("play.google.com/store/books/details", ignoreCase = true) ||
+                url.contains("books.google.", ignoreCase = true)
+
+        internal fun buildFallbackSearchUrl(title: String, author: String, cleanIsbn: String): String? {
+            val query = listOf(title, author).filter { it.isNotBlank() }.joinToString(" ")
+                .ifBlank { cleanIsbn }
+            if (query.isBlank()) return null
+            return "https://play.google.com/store/search?q=${HttpJsonClient.encodeQuery(query)}&c=books"
+        }
     }
 }

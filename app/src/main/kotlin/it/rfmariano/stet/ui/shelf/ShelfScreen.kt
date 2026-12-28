@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +68,8 @@ fun ShelfScreen(
     onOpenAddBookSheet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var searchText by rememberSaveable { mutableStateOf(uiState.searchQuery) }
+
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             ShelfHeader(
@@ -100,13 +103,21 @@ fun ShelfScreen(
                 ) {
                     item(key = "search") {
                         OutlinedTextField(
-                            value = uiState.searchQuery,
-                            onValueChange = onSearchQueryChange,
+                            value = searchText,
+                            onValueChange = { next ->
+                                searchText = next
+                                onSearchQueryChange(next)
+                            },
                             placeholder = { Text(stringResource(R.string.shelf_search_hint)) },
                             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                             trailingIcon = {
-                                if (uiState.searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { onSearchQueryChange("") }) {
+                                if (searchText.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            searchText = ""
+                                            onSearchQueryChange("")
+                                        },
+                                    ) {
                                         Icon(
                                             Icons.Rounded.Close,
                                             contentDescription = stringResource(R.string.cd_clear_search),

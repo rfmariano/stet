@@ -1,10 +1,12 @@
 package it.rfmariano.stet.data
 
 import it.rfmariano.stet.data.source.AppleBooksClient
+import it.rfmariano.stet.data.source.BookSearchOutcome
 import it.rfmariano.stet.data.source.CompositeBookDiscoverySource
 import it.rfmariano.stet.data.source.GoogleBooksClient
 import it.rfmariano.stet.data.source.HttpJsonClient
 import it.rfmariano.stet.data.source.OpenLibraryClient
+import it.rfmariano.stet.data.source.PlayBooksPreviewResolver
 import it.rfmariano.stet.model.BookSourcePreference
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -117,7 +119,29 @@ class BookSourcesTest {
             coverSourceProvider = { BookSourcePreference.NONE },
         )
         assertTrue(composite.searchBooks("Dune").isEmpty())
+        assertEquals(BookSearchOutcome.OfflineDisabled, composite.searchBooksWithStatus("Dune"))
         assertTrue(composite.searchBySubject("Science Fiction").isEmpty())
         assertEquals(null, composite.findCoverUrl("Dune", "Frank Herbert"))
+    }
+
+    @Test
+    fun previewResolver_usesFallbackSearchUrlWithoutKeyAndHonorsOfflineMode() = runTest {
+        val keylessResolver = PlayBooksPreviewResolver(
+            http = http,
+            apiKeyProvider = { "" },
+            allowNetworkProvider = { true },
+        )
+        val url = keylessResolver.resolvePreviewUrl("Dune", "Frank Herbert", isbn = "9780441172719")
+        assertEquals(
+            "https://play.google.com/store/search?q=Dune+Frank+Herbert&c=books",
+            url,
+        )
+
+        val offlineResolver = PlayBooksPreviewResolver(
+            http = http,
+            apiKeyProvider = { "some-key" },
+            allowNetworkProvider = { false },
+        )
+        assertEquals(null, offlineResolver.resolvePreviewUrl("Dune", "Frank Herbert"))
     }
 }

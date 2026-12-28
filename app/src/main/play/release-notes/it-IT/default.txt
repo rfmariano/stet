@@ -1,2 +1,4 @@
-- Aggiunte l'esportazione e l'importazione di backup JSON nelle Impostazioni per salvare e ripristinare libreria, duelli, classifiche e preferenze.
-- Corretta la schermata Libreria: i primi 3 libri sul podio non sono più duplicati nell'elenco classificato sottostante.
+- Esportazione e importazione di backup JSON nelle Impostazioni per libreria, duelli e preferenze.
+- Migliorato il riconoscimento multilingua ed evitata l'unione di libri con sottotitoli diversi.
+- Annulla nei duelli ripristina solo l'ultimo duello senza perdere modifiche o impostazioni.
+- Modalità Solo offline rispettata per le copertine, ricerca veloce più fluida, schermate preservate alla rotazione e feedback per anteprime e ricerca online.

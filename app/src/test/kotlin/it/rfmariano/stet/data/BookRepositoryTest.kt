@@ -129,6 +129,96 @@ class BookRepositoryTest {
     }
 
     @Test
+    fun undoLastDuel_restoresOnlyDuelRatingsAndPreservesLaterEditsAndSettings() = runTest {
+        val a = Book(id = "a", title = "Dune", author = "Frank Herbert", rating = 1500.0, status = ReadingStatus.READ)
+        val b = Book(id = "b", title = "Piranesi", author = "Susanna Clarke", rating = 1600.0, status = ReadingStatus.READ)
+        val storage = InMemoryLibraryStorage(LibrarySnapshot(books = listOf(a, b)))
+        val repo = BookRepository(storage, UnconfinedTestDispatcher(testScheduler), backgroundScope)
+
+        repo.recordDuel("a", "b", ComparisonOutcome.BOOK_A)
+        assertTrue(repo.snapshot.value.books.first { it.id == "a" }.rating > 1500.0)
+        assertEquals(1, repo.snapshot.value.comparisons.size)
+
+        // Make non-duel edits after the duel: add book, edit note, change status, change settings
+        val added = Book(id = "c", title = "Hyperion", author = "Dan Simmons", status = ReadingStatus.TO_READ)
+        repo.addBook(added)
+        repo.updateBook("a") { it.copy(notes = "Desert masterpiece") }
+        repo.updateBook("b") { it.copy(status = ReadingStatus.CURRENTLY_READING) }
+        repo.updateSettings {
+            it.copy(
+                themeMode = ThemeMode.DARK,
+                searchSource = BookSourcePreference.NONE,
+                coverSource = BookSourcePreference.NONE,
+            )
+        }
+
+        // Undo the duel: only ratings/duel stats and comparison must be reverted
+        repo.undoLastDuel()
+
+        val snap = repo.snapshot.value
+        assertEquals(3, snap.books.size)
+        assertTrue(snap.comparisons.isEmpty())
+
+        val restoredA = snap.books.first { it.id == "a" }
+        assertEquals(1500.0, restoredA.rating, 0.01)
+        assertEquals(0, restoredA.comparisonCount)
+        assertEquals(0, restoredA.wins)
+        assertEquals("Desert masterpiece", restoredA.notes)
+
+        val restoredB = snap.books.first { it.id == "b" }
+        assertEquals(1600.0, restoredB.rating, 0.01)
+        assertEquals(0, restoredB.comparisonCount)
+        assertEquals(0, restoredB.losses)
+        assertEquals(ReadingStatus.CURRENTLY_READING, restoredB.status)
+
+        assertTrue(snap.books.any { it.id == "c" && it.title == "Hyperion" })
+        assertEquals(ThemeMode.DARK, snap.settings.themeMode)
+        assertEquals(BookSourcePreference.NONE, snap.settings.searchSource)
+        assertEquals(BookSourcePreference.NONE, snap.settings.coverSource)
+    }
+
+    @Test
+    fun importAndAddBook_doesNotMergeDifferentSeriesBooksSharingColonPrefix() = runTest {
+        val storage = InMemoryLibraryStorage(LibrarySnapshot())
+        val repo = BookRepository(storage, UnconfinedTestDispatcher(testScheduler), backgroundScope)
+
+        val heir = Book(
+            id = "sw1",
+            title = "Star Wars: Heir to the Empire",
+            author = "Timothy Zahn",
+            isbn = "9780553296129",
+        )
+        val thrawn = Book(
+            id = "sw2",
+            title = "Star Wars: Thrawn",
+            author = "Timothy Zahn",
+            isbn = "9780345511270",
+        )
+        val summary = repo.importBooks(listOf(heir, thrawn))
+        assertEquals(2, summary.addedCount)
+        assertEquals(2, repo.snapshot.value.books.size)
+
+        // Adding a third series entry by hand must not collide with existing ones
+        val alliances = Book(
+            id = "sw3",
+            title = "Star Wars: Thrawn: Alliances",
+            author = "Timothy Zahn",
+            isbn = "9780525480488",
+        )
+        val saved = repo.addBook(alliances)
+        assertEquals("Star Wars: Thrawn: Alliances", saved.title)
+        assertEquals(3, repo.snapshot.value.books.size)
+
+        // A genuine subtitle variant of the same book (one without subtitle) still merges
+        repo.addBook(Book(id = "sap1", title = "Sapiens", author = "Yuval Noah Harari"))
+        val merged = repo.addBook(
+            Book(id = "sap2", title = "Sapiens: A Brief History of Humankind", author = "Yuval Noah Harari"),
+        )
+        assertEquals("sap1", merged.id)
+        assertEquals(4, repo.snapshot.value.books.size)
+    }
+
+    @Test
     fun libraryBackupCodec_roundTripSanitizesAndRejectsInvalidJson() {
         val bookA = Book(id = "a", title = "Dune", author = "Frank Herbert", status = ReadingStatus.READ, rating = 1710.0)
         val bookB = Book(id = "b", title = "Piranesi", author = "Susanna Clarke", status = ReadingStatus.READ, rating = 1650.0)

@@ -1,2 +1,4 @@
-- Añadidas la exportación e importación de copias de seguridad JSON en Ajustes para guardar y restaurar tu estantería, duelos, clasificaciones y preferencias.
-- Corregida la pantalla Estantería para que los 3 mejores libros del podio ya no aparezcan duplicados en la lista clasificada inferior.
+- Exportación e importación de copias JSON en Ajustes para tu biblioteca, duelos y preferencias.
+- Mejorada la coincidencia multilingüe y evitada la fusión de libros de una saga con subtítulos distintos.
+- Deshacer en Duelo ahora revierte solo el último duelo sin perder cambios ni ajustes posteriores.
+- Modo Solo sin conexión respetado en portadas, búsqueda rápida más fluida, pantallas conservadas al girar y avisos en vista previa y búsqueda en línea.

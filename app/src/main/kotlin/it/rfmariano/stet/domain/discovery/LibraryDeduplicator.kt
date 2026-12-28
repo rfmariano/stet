@@ -24,8 +24,8 @@ class LibraryDeduplicator(
     private val ownedNodeIndices = HashSet<Int>(matchedNodeByBookId.size)
     private val ownedBySurname = HashMap<String, MutableList<OwnedTitle>>(books.size)
     private val dismissedNodeIndices = HashSet<Int>(dismissals.size)
-    private val dismissedBySurname = HashMap<String, MutableSet<String>>(dismissals.size)
-    private val dismissedTitleOnly = HashSet<String>()
+    private val dismissedBySurname = HashMap<String, MutableList<String>>(dismissals.size)
+    private val dismissedTitleOnly = ArrayList<String>()
 
     private data class OwnedTitle(
         val rawTitle: String,
@@ -53,15 +53,15 @@ class LibraryDeduplicator(
         }
         for (d in dismissals) {
             if (d.cfNodeIndex >= 0) dismissedNodeIndices.add(d.cfNodeIndex)
-            val tk = BookTextMatcher.normalizeTitleKey(d.titleKey)
-            if (tk.isNotEmpty()) {
+            val rawTitle = d.titleKey.trim()
+            if (rawTitle.isNotEmpty()) {
                 val surnames = BookTextMatcher.authorSurnames(d.authorSurname)
                 if (surnames.isNotEmpty()) {
                     for (sur in surnames) {
-                        dismissedBySurname.getOrPut(sur) { HashSet(2) }.add(tk)
+                        dismissedBySurname.getOrPut(sur) { ArrayList(2) }.add(rawTitle)
                     }
                 } else {
-                    dismissedTitleOnly.add(tk)
+                    dismissedTitleOnly.add(rawTitle)
                 }
             }
         }
@@ -85,14 +85,14 @@ class LibraryDeduplicator(
         val candKey = BookTextMatcher.normalizeTitleKey(title)
         if (candKey.isEmpty()) return false
 
-        if (candKey in dismissedTitleOnly) return true
+        if (dismissedTitleOnly.any { BookTextMatcher.isSameWorkTitle(it, title) }) return true
         val surnames = BookTextMatcher.authorSurnames(author)
         for (sur in surnames) {
-            if (dismissedBySurname[sur]?.contains(candKey) == true) return true
+            if (dismissedBySurname[sur]?.any { BookTextMatcher.isSameWorkTitle(it, title) } == true) return true
             val sameAuthorBooks = ownedBySurname[sur] ?: continue
             for (owned in sameAuthorBooks) {
                 if (!BookTextMatcher.isSameAuthor(owned.rawAuthor, author)) continue
-                if (owned.titleKey == candKey || BookTextMatcher.isSameWorkTitle(owned.rawTitle, title)) {
+                if (BookTextMatcher.isSameWorkTitle(owned.rawTitle, title)) {
                     return true
                 }
             }

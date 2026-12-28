@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,9 +68,12 @@ private val JACKET_PALETTES = listOf(
     JacketPalette(Color(0xFF3E5B62), Color(0xFF243B41), Color(0xFFC7E7EE), Color(0xFFF4FBFC)),
 )
 
+val LocalAllowRemoteCovers = compositionLocalOf { true }
+
 /**
  * Lightweight cover art using `AsyncImage` + `showFallback` state (P9: zero `SubcomposeAsyncImage`
  * or `BoxWithConstraints` inside scrolling lists) and `Math.floorMod` (fixes Bug #8 `Int.MIN_VALUE`).
+ * Respects `LocalAllowRemoteCovers` so "Offline only" never triggers network cover requests.
  */
 @Composable
 fun BookCoverArt(
@@ -81,13 +85,18 @@ fun BookCoverArt(
     compact: Boolean = false,
     shape: Shape = RoundedCornerShape(12.dp),
 ) {
-    val resolvedUrl = remember(coverUrl, isbn) {
-        coverUrl.ifBlank {
-            val clean = isbn.filter { it in '0'..'9' || it == 'X' || it == 'x' }.uppercase()
-            if (clean.length == 10 || clean.length == 13) {
-                "https://covers.openlibrary.org/b/isbn/$clean-L.jpg?default=false"
-            } else {
-                ""
+    val allowRemoteCovers = LocalAllowRemoteCovers.current
+    val resolvedUrl = remember(allowRemoteCovers, coverUrl, isbn) {
+        if (!allowRemoteCovers) {
+            ""
+        } else {
+            coverUrl.ifBlank {
+                val clean = isbn.filter { it in '0'..'9' || it == 'X' || it == 'x' }.uppercase()
+                if (clean.length == 10 || clean.length == 13) {
+                    "https://covers.openlibrary.org/b/isbn/$clean-L.jpg?default=false"
+                } else {
+                    ""
+                }
             }
         }
     }

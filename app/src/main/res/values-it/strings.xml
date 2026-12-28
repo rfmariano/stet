@@ -134,6 +134,9 @@
     <string name="modal_import_pick_file">Scegli file CSV</string>
     <string name="modal_add_book_title">Aggiungi libro</string>
     <string name="modal_add_search_hint">Cerca online o scrivi il titolo…</string>
+    <string name="modal_add_search_offline">La ricerca online è disattivata (Solo offline nelle Impostazioni).</string>
+    <string name="modal_add_search_failed">Ricerca online non riuscita. Controlla la connessione o prova un\'altra fonte nelle Impostazioni.</string>
+    <string name="modal_add_search_no_results">Nessun libro trovato online.</string>
     <string name="modal_add_title_label">Titolo</string>
     <string name="modal_add_author_label">Autore</string>
     <string name="modal_add_isbn_label">ISBN (opzionale)</string>
@@ -154,4 +157,8 @@
     <string name="snack_covers_synced">Aggiornate %1$d copertine</string>
     <string name="snack_key_valid">Chiave Google Books valida</string>
     <string name="snack_key_invalid">Chiave Google Books non valida</string>
+    <string name="snack_preview_offline">Anteprima disattivata in modalità Solo offline</string>
+    <string name="snack_preview_unavailable">Impossibile aprire l\'anteprima del libro</string>
+    <string name="snack_live_refresh_offline">Aggiornamento online disattivato in modalità Solo offline</string>
+    <string name="snack_live_refresh_failed">Impossibile aggiornare i consigli online</string>
 </resources>

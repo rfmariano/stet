@@ -33,13 +33,15 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -50,11 +52,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import it.rfmariano.stet.R
+import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.ImportPriorMode
+import it.rfmariano.stet.ui.components.LocalAllowRemoteCovers
 import it.rfmariano.stet.ui.detail.BookDetailScreen
 import it.rfmariano.stet.ui.detail.BookDetailViewModel
 import it.rfmariano.stet.ui.discover.DiscoverScreen
 import it.rfmariano.stet.ui.discover.DiscoverViewModel
+import it.rfmariano.stet.ui.discover.LiveRefreshOutcome
 import it.rfmariano.stet.ui.discover.ReadingPlanSheet
 import it.rfmariano.stet.ui.duel.DuelScreen
 import it.rfmariano.stet.ui.duel.DuelViewModel
@@ -93,8 +98,8 @@ fun StetNavHost(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val backStack = remember {
-        mutableStateListOf<StetNavKey>().apply {
+    val backStack = rememberSaveable(saver = StetBackStackSaver) {
+        SnapshotStateList<StetNavKey>().apply {
             add(StetNavKey.Home)
             if (initialDestination != StetNavKey.Home) add(initialDestination)
         }
@@ -103,11 +108,28 @@ fun StetNavHost(
     var showImportSheet by rememberSaveable { mutableStateOf(false) }
     var showAddBookSheet by rememberSaveable { mutableStateOf(false) }
     var showReadingPlanSheet by rememberSaveable { mutableStateOf(openPlanSheetInitially) }
-    var pendingImportPrior by remember { mutableStateOf(ImportPriorMode.SOFT_PRIOR) }
+    var pendingImportPrior by rememberSaveable { mutableStateOf(ImportPriorMode.SOFT_PRIOR) }
+
+    val isLibraryLoaded by settingsViewModel.isLoaded.collectAsStateWithLifecycle()
+    val appSettings by settingsViewModel.settings.collectAsStateWithLifecycle()
+    val allowRemoteCovers = isLibraryLoaded && appSettings.coverSource != BookSourcePreference.NONE
 
     fun showMessage(msg: String) {
         scope.launch {
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    fun openPreviewOrExplain(url: String?) {
+        if (url.isNullOrBlank()) {
+            val isOfflineOnly = appSettings.searchSource == BookSourcePreference.NONE
+            showMessage(
+                resources.getString(
+                    if (isOfflineOnly) R.string.snack_preview_offline else R.string.snack_preview_unavailable,
+                ),
+            )
+        } else if (!openExternalUrl(context, url)) {
+            showMessage(resources.getString(R.string.snack_preview_unavailable))
         }
     }
 
@@ -176,185 +198,186 @@ fun StetNavHost(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        NavDisplay(
-            backStack = backStack,
-            onBack = { navigateBack() },
-            entryProvider = entryProvider {
-                entry<StetNavKey.Home> {
-                    HomeScaffold(
-                        activeTab = activeTab,
-                        onSelectTab = { activeTab = it },
-                        shelfViewModel = shelfViewModel,
-                        duelViewModel = duelViewModel,
-                        discoverViewModel = discoverViewModel,
-                        onOpenBookDetail = { bookId -> navigateTo(StetNavKey.BookDetail(bookId)) },
-                        onOpenSettings = { navigateTo(StetNavKey.Settings) },
-                        onOpenImportSheet = { showImportSheet = true },
-                        onOpenAddBookSheet = { showAddBookSheet = true },
-                        onOpenReadingPlan = {
-                            discoverViewModel.regenerateReadingPlan(incrementSeed = false)
-                            showReadingPlanSheet = true
-                        },
-                        onShowMessage = ::showMessage,
-                        onOpenUrl = { url -> openExternalUrl(context, url) },
-                    )
-                }
-
-                entry<StetNavKey.BookDetail> { key ->
-                    val detailFlow = remember(key.bookId) { detailViewModel.observeBook(key.bookId) }
-                    val detailState by detailFlow.collectAsStateWithLifecycle()
-                    BookDetailScreen(
-                        uiState = detailState,
-                        onBack = { navigateBack() },
-                        onQuickPlace = { bookId ->
-                            duelViewModel.startQuickPlaceForBook(bookId)
-                            activeTab = HomeTab.DUEL
-                            while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-                        },
-                        onStatusChange = { status -> detailViewModel.updateStatus(key.bookId, status) },
-                        onSaveNotes = { notes -> detailViewModel.updateNotes(key.bookId, notes) },
-                        onOpenPlayPreview = { book ->
-                            detailViewModel.resolvePlayBooksPreview(book) { url ->
-                                if (!url.isNullOrBlank()) openExternalUrl(context, url)
-                            }
-                        },
-                        onDeleteBook = {
-                            val title = detailState.book?.title.orEmpty()
-                            detailViewModel.deleteBook(key.bookId) {
-                                navigateBack()
-                                if (title.isNotBlank()) {
-                                    showMessage(resources.getString(R.string.snack_book_deleted, title))
-                                }
-                            }
-                        },
-                    )
-                }
-
-                entry<StetNavKey.Settings> {
-                    val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
-                    val hasLibraryData by settingsViewModel.hasLibraryData.collectAsStateWithLifecycle()
-                    val isSyncingCovers by settingsViewModel.isSyncingCovers.collectAsStateWithLifecycle()
-                    val isTestingKey by settingsViewModel.isTestingKey.collectAsStateWithLifecycle()
-                    val isTransferringBackup by settingsViewModel.isTransferringBackup.collectAsStateWithLifecycle()
-                    SettingsScreen(
-                        settings = settings,
-                        hasLibraryData = hasLibraryData,
-                        isSyncingCovers = isSyncingCovers,
-                        isTestingKey = isTestingKey,
-                        isTransferringBackup = isTransferringBackup,
-                        onBack = { navigateBack() },
-                        onOpenImportSheet = { showImportSheet = true },
-                        onExportBackup = {
-                            backupExportLauncher.launch("stet-backup-${LocalDate.now()}.json")
-                        },
-                        onImportBackup = {
-                            backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                        },
-                        onSyncMissingCovers = {
-                            settingsViewModel.syncMissingCovers { count ->
-                                showMessage(resources.getString(R.string.snack_covers_synced, count))
-                            }
-                        },
-                        onSearchSourceChange = settingsViewModel::setSearchSource,
-                        onCoverSourceChange = settingsViewModel::setCoverSource,
-                        onGoogleBooksKeySave = settingsViewModel::setGoogleBooksApiKey,
-                        onTestGoogleBooksKey = { candidate ->
-                            settingsViewModel.testGoogleBooksKey(candidate) { valid ->
-                                showMessage(
-                                    resources.getString(
-                                        if (valid) R.string.snack_key_valid else R.string.snack_key_invalid,
-                                    ),
-                                )
-                            }
-                        },
-                        onLiveDiscoveryToggle = settingsViewModel::setLiveDiscoveryEnabled,
-                        onThemeModeChange = settingsViewModel::setThemeMode,
-                        onDynamicColorToggle = settingsViewModel::setDynamicColor,
-                        onLoadDemoShelf = {
-                            settingsViewModel.loadDemoShelf {
-                                navigateBack()
-                            }
-                        },
-                        onClearLibrary = {
-                            settingsViewModel.clearLibrary {
-                                navigateBack()
-                            }
-                        },
-                    )
-                }
-            },
-        )
-
-        // Root SnackbarHost above all Navigation 3 destinations (Bug #7 fix!)
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(bottom = 16.dp),
-        )
-    }
-
-    if (showImportSheet) {
-        StoryGraphImportSheet(
-            onPickCsvFile = { prior ->
-                pendingImportPrior = prior
-                showImportSheet = false
-                csvPickerLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/*", "*/*"))
-            },
-            onDismiss = { showImportSheet = false },
-        )
-    }
-
-    if (showAddBookSheet) {
-        val searchResults by shelfViewModel.onlineSearchResults.collectAsStateWithLifecycle()
-        val isSearching by shelfViewModel.isSearchingOnline.collectAsStateWithLifecycle()
-        AddBookSheet(
-            searchResults = searchResults,
-            isSearching = isSearching,
-            onSearchOnline = shelfViewModel::searchOnlineBooks,
-            onAddBook = { title, author, isbn, status, coverUrl, workKey, year, tags ->
-                shelfViewModel.addManualBook(
-                    title = title,
-                    author = author,
-                    isbn = isbn,
-                    status = status,
-                    coverUrl = coverUrl,
-                    workKey = workKey,
-                    firstPublishYear = year,
-                    tags = tags,
-                ) { saved ->
-                    showMessage(resources.getString(R.string.snack_book_added, saved.title))
-                }
-                shelfViewModel.clearOnlineSearch()
-                showAddBookSheet = false
-            },
-            onDismiss = {
-                shelfViewModel.clearOnlineSearch()
-                showAddBookSheet = false
-            },
-        )
-    }
-
-    if (showReadingPlanSheet) {
-        val planConfig by discoverViewModel.planConfig.collectAsStateWithLifecycle()
-        val plan by discoverViewModel.readingPlan.collectAsStateWithLifecycle()
-        ReadingPlanSheet(
-            config = planConfig,
-            plan = plan,
-            onConfigChange = discoverViewModel::updatePlanConfig,
-            onRegenerate = { discoverViewModel.regenerateReadingPlan(incrementSeed = true) },
-            onSaveAllToTbr = { items ->
-                discoverViewModel.savePlanItemsToTbr(items) { count ->
-                    showReadingPlanSheet = false
-                    if (count > 0) {
-                        showMessage(resources.getString(R.string.snack_imported, count, 0))
+    CompositionLocalProvider(LocalAllowRemoteCovers provides allowRemoteCovers) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            NavDisplay(
+                backStack = backStack,
+                onBack = { navigateBack() },
+                entryProvider = entryProvider {
+                    entry<StetNavKey.Home> {
+                        HomeScaffold(
+                            activeTab = activeTab,
+                            onSelectTab = { activeTab = it },
+                            shelfViewModel = shelfViewModel,
+                            duelViewModel = duelViewModel,
+                            discoverViewModel = discoverViewModel,
+                            onOpenBookDetail = { bookId -> navigateTo(StetNavKey.BookDetail(bookId)) },
+                            onOpenSettings = { navigateTo(StetNavKey.Settings) },
+                            onOpenImportSheet = { showImportSheet = true },
+                            onOpenAddBookSheet = { showAddBookSheet = true },
+                            onOpenReadingPlan = {
+                                discoverViewModel.regenerateReadingPlan(incrementSeed = false)
+                                showReadingPlanSheet = true
+                            },
+                            onShowMessage = ::showMessage,
+                            onOpenPreview = ::openPreviewOrExplain,
+                        )
                     }
-                }
-            },
-            onDismiss = { showReadingPlanSheet = false },
-        )
+
+                    entry<StetNavKey.BookDetail> { key ->
+                        val detailFlow = remember(key.bookId) { detailViewModel.observeBook(key.bookId) }
+                        val detailState by detailFlow.collectAsStateWithLifecycle()
+                        BookDetailScreen(
+                            uiState = detailState,
+                            onBack = { navigateBack() },
+                            onQuickPlace = { bookId ->
+                                duelViewModel.startQuickPlaceForBook(bookId)
+                                activeTab = HomeTab.DUEL
+                                while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+                            },
+                            onStatusChange = { status -> detailViewModel.updateStatus(key.bookId, status) },
+                            onSaveNotes = { notes -> detailViewModel.updateNotes(key.bookId, notes) },
+                            onOpenPlayPreview = { book ->
+                                detailViewModel.resolvePlayBooksPreview(book, ::openPreviewOrExplain)
+                            },
+                            onDeleteBook = {
+                                val title = detailState.book?.title.orEmpty()
+                                detailViewModel.deleteBook(key.bookId) {
+                                    navigateBack()
+                                    if (title.isNotBlank()) {
+                                        showMessage(resources.getString(R.string.snack_book_deleted, title))
+                                    }
+                                }
+                            },
+                        )
+                    }
+
+                    entry<StetNavKey.Settings> {
+                        val hasLibraryData by settingsViewModel.hasLibraryData.collectAsStateWithLifecycle()
+                        val isSyncingCovers by settingsViewModel.isSyncingCovers.collectAsStateWithLifecycle()
+                        val isTestingKey by settingsViewModel.isTestingKey.collectAsStateWithLifecycle()
+                        val isTransferringBackup by settingsViewModel.isTransferringBackup.collectAsStateWithLifecycle()
+                        SettingsScreen(
+                            settings = appSettings,
+                            hasLibraryData = hasLibraryData,
+                            isSyncingCovers = isSyncingCovers,
+                            isTestingKey = isTestingKey,
+                            isTransferringBackup = isTransferringBackup,
+                            onBack = { navigateBack() },
+                            onOpenImportSheet = { showImportSheet = true },
+                            onExportBackup = {
+                                backupExportLauncher.launch("stet-backup-${LocalDate.now()}.json")
+                            },
+                            onImportBackup = {
+                                backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            onSyncMissingCovers = {
+                                settingsViewModel.syncMissingCovers { count ->
+                                    showMessage(resources.getString(R.string.snack_covers_synced, count))
+                                }
+                            },
+                            onSearchSourceChange = settingsViewModel::setSearchSource,
+                            onCoverSourceChange = settingsViewModel::setCoverSource,
+                            onGoogleBooksKeySave = settingsViewModel::setGoogleBooksApiKey,
+                            onTestGoogleBooksKey = { candidate ->
+                                settingsViewModel.testGoogleBooksKey(candidate) { valid ->
+                                    showMessage(
+                                        resources.getString(
+                                            if (valid) R.string.snack_key_valid else R.string.snack_key_invalid,
+                                        ),
+                                    )
+                                }
+                            },
+                            onLiveDiscoveryToggle = settingsViewModel::setLiveDiscoveryEnabled,
+                            onThemeModeChange = settingsViewModel::setThemeMode,
+                            onDynamicColorToggle = settingsViewModel::setDynamicColor,
+                            onLoadDemoShelf = {
+                                settingsViewModel.loadDemoShelf {
+                                    navigateBack()
+                                }
+                            },
+                            onClearLibrary = {
+                                settingsViewModel.clearLibrary {
+                                    navigateBack()
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+
+            // Root SnackbarHost above all Navigation 3 destinations (Bug #7 fix!)
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .padding(bottom = 16.dp),
+            )
+        }
+
+        if (showImportSheet) {
+            StoryGraphImportSheet(
+                onPickCsvFile = { prior ->
+                    pendingImportPrior = prior
+                    showImportSheet = false
+                    csvPickerLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/*", "*/*"))
+                },
+                onDismiss = { showImportSheet = false },
+            )
+        }
+
+        if (showAddBookSheet) {
+            val searchResults by shelfViewModel.onlineSearchResults.collectAsStateWithLifecycle()
+            val isSearching by shelfViewModel.isSearchingOnline.collectAsStateWithLifecycle()
+            val searchStatus by shelfViewModel.onlineSearchStatus.collectAsStateWithLifecycle()
+            AddBookSheet(
+                searchResults = searchResults,
+                isSearching = isSearching,
+                searchStatus = searchStatus,
+                onSearchOnline = shelfViewModel::searchOnlineBooks,
+                onAddBook = { title, author, isbn, status, coverUrl, workKey, year, tags ->
+                    shelfViewModel.addManualBook(
+                        title = title,
+                        author = author,
+                        isbn = isbn,
+                        status = status,
+                        coverUrl = coverUrl,
+                        workKey = workKey,
+                        firstPublishYear = year,
+                        tags = tags,
+                    ) { saved ->
+                        showMessage(resources.getString(R.string.snack_book_added, saved.title))
+                    }
+                    shelfViewModel.clearOnlineSearch()
+                    showAddBookSheet = false
+                },
+                onDismiss = {
+                    shelfViewModel.clearOnlineSearch()
+                    showAddBookSheet = false
+                },
+            )
+        }
+
+        if (showReadingPlanSheet) {
+            val planConfig by discoverViewModel.planConfig.collectAsStateWithLifecycle()
+            val plan by discoverViewModel.readingPlan.collectAsStateWithLifecycle()
+            ReadingPlanSheet(
+                config = planConfig,
+                plan = plan,
+                onConfigChange = discoverViewModel::updatePlanConfig,
+                onRegenerate = { discoverViewModel.regenerateReadingPlan(incrementSeed = true) },
+                onSaveAllToTbr = { items ->
+                    discoverViewModel.savePlanItemsToTbr(items) { count ->
+                        showReadingPlanSheet = false
+                        if (count > 0) {
+                            showMessage(resources.getString(R.string.snack_imported, count, 0))
+                        }
+                    }
+                },
+                onDismiss = { showReadingPlanSheet = false },
+            )
+        }
     }
 }
 
@@ -371,7 +394,7 @@ private fun HomeScaffold(
     onOpenAddBookSheet: () -> Unit,
     onOpenReadingPlan: () -> Unit,
     onShowMessage: (String) -> Unit,
-    onOpenUrl: (String) -> Unit,
+    onOpenPreview: (String?) -> Unit,
 ) {
     val resources = LocalResources.current
 
@@ -423,7 +446,7 @@ private fun HomeScaffold(
                             onOpenAddBookSheet = onOpenAddBookSheet,
                             onOpenReadingPlan = onOpenReadingPlan,
                             onShowMessage = onShowMessage,
-                            onOpenUrl = onOpenUrl,
+                            onOpenPreview = onOpenPreview,
                             resources = resources,
                         )
                     }
@@ -463,7 +486,7 @@ private fun HomeScaffold(
                         onOpenAddBookSheet = onOpenAddBookSheet,
                         onOpenReadingPlan = onOpenReadingPlan,
                         onShowMessage = onShowMessage,
-                        onOpenUrl = onOpenUrl,
+                        onOpenPreview = onOpenPreview,
                         resources = resources,
                     )
                 }
@@ -484,7 +507,7 @@ private fun HomeTabContent(
     onOpenAddBookSheet: () -> Unit,
     onOpenReadingPlan: () -> Unit,
     onShowMessage: (String) -> Unit,
-    onOpenUrl: (String) -> Unit,
+    onOpenPreview: (String?) -> Unit,
     resources: Resources,
 ) {
     when (activeTab) {
@@ -526,7 +549,17 @@ private fun HomeTabContent(
             DiscoverScreen(
                 uiState = state,
                 onFilterChange = discoverViewModel::setFilter,
-                onRefreshLive = discoverViewModel::refreshLiveDiscovery,
+                onRefreshLive = {
+                    discoverViewModel.refreshLiveDiscovery { outcome ->
+                        when (outcome) {
+                            LiveRefreshOutcome.OFFLINE_ONLY ->
+                                onShowMessage(resources.getString(R.string.snack_live_refresh_offline))
+                            LiveRefreshOutcome.FAILED ->
+                                onShowMessage(resources.getString(R.string.snack_live_refresh_failed))
+                            LiveRefreshOutcome.UPDATED -> Unit
+                        }
+                    }
+                },
                 onOpenReadingPlan = onOpenReadingPlan,
                 onSaveToTbr = { rec ->
                     discoverViewModel.saveRecommendationToTbr(rec) { title ->
@@ -535,9 +568,7 @@ private fun HomeTabContent(
                 },
                 onDismiss = discoverViewModel::dismissRecommendation,
                 onPreview = { rec ->
-                    discoverViewModel.resolvePreviewUrl(rec) { url ->
-                        if (!url.isNullOrBlank()) onOpenUrl(url)
-                    }
+                    discoverViewModel.resolvePreviewUrl(rec, onOpenPreview)
                 },
                 onOpenSettings = onOpenSettings,
             )
@@ -557,11 +588,35 @@ private fun tabLabelRes(tab: HomeTab): Int = when (tab) {
     HomeTab.DISCOVER -> R.string.tab_discover
 }
 
-private fun openExternalUrl(context: Context, url: String) {
-    try {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        context.startActivity(intent)
-    } catch (_: Exception) {
-        // Ignore if no browser/Play Store handler is installed.
-    }
+private val StetBackStackSaver = listSaver<SnapshotStateList<StetNavKey>, String>(
+    save = { stack ->
+        stack.map { key ->
+            when (key) {
+                StetNavKey.Home -> "home"
+                StetNavKey.Settings -> "settings"
+                is StetNavKey.BookDetail -> "detail:${key.bookId}"
+            }
+        }
+    },
+    restore = { saved ->
+        val restored = saved.mapNotNull { entry ->
+            when {
+                entry == "home" -> StetNavKey.Home
+                entry == "settings" -> StetNavKey.Settings
+                entry.startsWith("detail:") -> StetNavKey.BookDetail(entry.removePrefix("detail:"))
+                else -> null
+            }
+        }
+        SnapshotStateList<StetNavKey>().apply {
+            if (restored.isEmpty()) add(StetNavKey.Home) else addAll(restored)
+        }
+    },
+)
+
+private fun openExternalUrl(context: Context, url: String): Boolean = try {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    context.startActivity(intent)
+    true
+} catch (_: Exception) {
+    false
 }
