@@ -59,6 +59,8 @@ class TasteGraph private constructor(
     @PublishedApi internal val edgeOffsets: IntArray,
     @PublishedApi internal val edgeTargets: ShortArray,
     @PublishedApi internal val edgeWeights: ShortArray,
+    @PublishedApi internal val aliasOffsets: IntArray,
+    @PublishedApi internal val aliasKeys: Array<String>,
     private val isbnKeys: LongArray,
     private val isbnBookIds: ShortArray,
     private val surnameRanges: HashMap<String, Long>,
@@ -69,11 +71,21 @@ class TasteGraph private constructor(
     val totalEdges: Int get() = edgeTargets.size
 
     private val byTitleLazy: HashMap<String, IntArray> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val grouped = HashMap<String, MutableList<Int>>(nodes.size)
+        val grouped = HashMap<String, MutableList<Int>>(nodes.size * 2)
         for (i in nodes.indices) {
-            val tk = BookTextMatcher.normalizeTitleKey(nodes[i].title)
-            if (tk.isNotEmpty()) {
-                grouped.getOrPut(tk) { ArrayList(2) }.add(i)
+            val primary = BookTextMatcher.normalizeTitleKey(nodes[i].title)
+            if (primary.isNotEmpty()) {
+                val list = grouped.getOrPut(primary) { ArrayList(2) }
+                if (list.isEmpty() || list.last() != i) list.add(i)
+            }
+            val aStart = aliasOffsets[i]
+            val aEnd = aliasOffsets[i + 1]
+            for (p in aStart until aEnd) {
+                val ak = aliasKeys[p]
+                if (ak.isNotEmpty()) {
+                    val list = grouped.getOrPut(ak) { ArrayList(2) }
+                    if (list.isEmpty() || list.last() != i) list.add(i)
+                }
             }
         }
         val compact = HashMap<String, IntArray>(grouped.size)
@@ -116,6 +128,26 @@ class TasteGraph private constructor(
         return out
     }
 
+    fun aliasesOf(index: Int): List<String> {
+        val start = aliasOffsets[index]
+        val end = aliasOffsets[index + 1]
+        if (start == end) return emptyList()
+        val out = ArrayList<String>(end - start)
+        for (p in start until end) {
+            out.add(aliasKeys[p])
+        }
+        return out
+    }
+
+    private fun hasAliasKey(index: Int, targetTitleKey: String): Boolean {
+        val start = aliasOffsets[index]
+        val end = aliasOffsets[index + 1]
+        for (p in start until end) {
+            if (aliasKeys[p] == targetTitleKey) return true
+        }
+        return false
+    }
+
     fun findByIsbn(rawIsbn: String): Int {
         val packed = BookTextMatcher.isbnCoreToLong(rawIsbn)
         if (packed < 0L || isbnKeys.isEmpty()) return -1
@@ -144,25 +176,28 @@ class TasteGraph private constructor(
             val byIsbn = findByIsbn(isbn)
             if (byIsbn >= 0) return byIsbn
         }
-        val surname = BookTextMatcher.authorSurname(author)
+        val surnames = BookTextMatcher.authorSurnames(author)
         val targetTitleKey = BookTextMatcher.normalizeTitleKey(title)
-        if (surname.isNotEmpty() && targetTitleKey.isNotEmpty()) {
-            val range = surnameRanges[surname]
-            if (range != null) {
+        if (surnames.isNotEmpty() && targetTitleKey.isNotEmpty()) {
+            var fuzzyMatch = -1
+            for (surname in surnames) {
+                val range = surnameRanges[surname] ?: continue
                 val start = (range ushr 32).toInt()
                 val end = (range and 0xFFFFFFFFL).toInt()
-                var fuzzyMatch = -1
                 for (p in start until end) {
                     val idx = surnameBookIds[p].toInt() and 0xFFFF
                     val node = nodes[idx]
+                    if (!BookTextMatcher.isSameAuthor(author, node.author)) continue
                     val nodeTitleKey = BookTextMatcher.normalizeTitleKey(node.title)
-                    if (nodeTitleKey == targetTitleKey) return idx
+                    if (nodeTitleKey == targetTitleKey || hasAliasKey(idx, targetTitleKey)) {
+                        return idx
+                    }
                     if (fuzzyMatch < 0 && BookTextMatcher.isSameWorkTitle(title, node.title)) {
                         fuzzyMatch = idx
                     }
                 }
-                if (fuzzyMatch >= 0) return fuzzyMatch
             }
+            if (fuzzyMatch >= 0) return fuzzyMatch
         }
         // Lazy title-only fallback only when author is blank or transliterated differently
         if (targetTitleKey.length >= 6) {
@@ -180,9 +215,11 @@ class TasteGraph private constructor(
     companion object {
         private const val MAGIC = 0x46434647 // "FCFG"
         private const val VERSION_2 = 2
+        private const val VERSION_3 = 3
 
         /**
-         * Loads a gzip-compressed `.fcfg` v2 stream using reusable byte buffers and primitive arrays.
+         * Loads a gzip-compressed `.fcfg` v2 or v3 stream using reusable byte buffers and primitive arrays.
+         * Version 3 appends a compact CC0 multilingual title-alias CSR table after the edge list.
          */
         fun loadFromStream(rawStream: InputStream): TasteGraph {
             val dis = DataInputStream(BufferedInputStream(GZIPInputStream(BufferedInputStream(rawStream, 32_768), 32_768), 32_768))
@@ -191,8 +228,8 @@ class TasteGraph private constructor(
                 throw IllegalArgumentException("Invalid taste graph magic: 0x${magic.toString(16)}")
             }
             val version = dis.readUnsignedByte()
-            if (version != VERSION_2) {
-                throw IllegalArgumentException("Unsupported taste graph version: $version (expected $VERSION_2)")
+            if (version != VERSION_2 && version != VERSION_3) {
+                throw IllegalArgumentException("Unsupported taste graph version: $version (expected $VERSION_2 or $VERSION_3)")
             }
 
             val numBooks = dis.readUnsignedShort()
@@ -309,6 +346,30 @@ class TasteGraph private constructor(
             }
             edgeOffsets[numBooks] = edgePos
 
+            val aliasOffsets = IntArray(numBooks + 1)
+            val aliasKeys: Array<String>
+            if (version >= VERSION_3) {
+                val totalAliases = dis.readInt()
+                if (totalAliases < 0) {
+                    throw IllegalArgumentException("Invalid alias count: $totalAliases")
+                }
+                aliasKeys = Array(totalAliases) { "" }
+                var aliasPos = 0
+                for (i in 0 until numBooks) {
+                    aliasOffsets[i] = aliasPos
+                    val aCount = dis.readUnsignedByte()
+                    if (aliasPos + aCount > totalAliases) {
+                        throw EOFException("Alias count overflow at book $i")
+                    }
+                    for (a in 0 until aCount) {
+                        aliasKeys[aliasPos++] = readStrU8()
+                    }
+                }
+                aliasOffsets[numBooks] = aliasPos
+            } else {
+                aliasKeys = emptyArray()
+            }
+
             val (sortedIsbnKeys, sortedIsbnIds) = sortIsbnIndex(rawIsbnKeys, rawIsbnIds, isbnCount)
             val (surnameRanges, surnameBookIds) = buildSurnameCsr(nodes)
 
@@ -320,6 +381,8 @@ class TasteGraph private constructor(
                 edgeOffsets = edgeOffsets,
                 edgeTargets = edgeTargets,
                 edgeWeights = edgeWeights,
+                aliasOffsets = aliasOffsets,
+                aliasKeys = aliasKeys,
                 isbnKeys = sortedIsbnKeys,
                 isbnBookIds = sortedIsbnIds,
                 surnameRanges = surnameRanges,
@@ -335,6 +398,7 @@ class TasteGraph private constructor(
             nodes: List<TasteBookNode>,
             tagsPerNode: List<List<String>>,
             edgesPerNode: List<List<Pair<Int, Double>>>,
+            aliasesPerNode: List<List<String>> = emptyList(),
         ): TasteGraph {
             val tagVocabList = tagsPerNode.flatten().distinct().sorted()
             val tagIdMap = tagVocabList.withIndex().associate { it.value to it.index }
@@ -380,6 +444,20 @@ class TasteGraph private constructor(
                     ic++
                 }
             }
+            val aliasOffsets = IntArray(nodes.size + 1)
+            val totalAliases = if (aliasesPerNode.size == nodes.size) aliasesPerNode.sumOf { it.size } else 0
+            val aliasKeys = Array(totalAliases) { "" }
+            if (totalAliases > 0) {
+                var ap = 0
+                for (i in nodes.indices) {
+                    aliasOffsets[i] = ap
+                    for (rawAlias in aliasesPerNode[i]) {
+                        aliasKeys[ap++] = BookTextMatcher.normalizeTitleKey(rawAlias)
+                    }
+                }
+                aliasOffsets[nodes.size] = ap
+            }
+
             val (sortedKeys, sortedIds) = sortIsbnIndex(rawKeys, rawIds, ic)
             val (surnameRanges, surnameBookIds) = buildSurnameCsr(nodeArray)
             return TasteGraph(
@@ -390,6 +468,8 @@ class TasteGraph private constructor(
                 edgeOffsets = edgeOffsets,
                 edgeTargets = edgeTargets,
                 edgeWeights = edgeWeights,
+                aliasOffsets = aliasOffsets,
+                aliasKeys = aliasKeys,
                 isbnKeys = sortedKeys,
                 isbnBookIds = sortedIds,
                 surnameRanges = surnameRanges,
@@ -420,8 +500,7 @@ class TasteGraph private constructor(
             val grouped = HashMap<String, MutableList<Int>>(nodes.size / 2)
             var total = 0
             for (i in nodes.indices) {
-                val sur = BookTextMatcher.authorSurname(nodes[i].author)
-                if (sur.isNotEmpty()) {
+                for (sur in BookTextMatcher.authorSurnames(nodes[i].author)) {
                     grouped.getOrPut(sur) { ArrayList(2) }.add(i)
                     total++
                 }

@@ -97,6 +97,35 @@ class DiscoveryAndPlannerTest {
     }
 
     @Test
+    fun multilingualGraphAlias_deduplicatesLocalizedShelfBookWithoutHardcodedTables() {
+        val graph = TasteGraph.fromSynthetic(
+            nodes = listOf(
+                TasteBookNode(0, "The Secret Garden", "Frances Hodgson Burnett", "9780064401883", "OL1W", 1911, 4.2, 5000, "United Kingdom", "", 0.0, 0),
+                TasteBookNode(1, "A Little Princess", "Frances Hodgson Burnett", "9780142437018", "OL2W", 1905, 4.2, 4000, "United Kingdom", "", 0.0, 0),
+            ),
+            tagsPerNode = listOf(listOf("classics"), listOf("classics")),
+            edgesPerNode = listOf(listOf(1 to 0.9), listOf(0 to 0.9)),
+            aliasesPerNode = listOf(listOf("Il giardino segreto", "Der geheime Garten"), emptyList()),
+        )
+        val readLocalized = Book(
+            id = "loc1",
+            title = "Der geheime Garten",
+            author = "F. H. Burnett",
+            isbn = "",
+            workKey = "",
+            status = ReadingStatus.READ,
+            rating = 1650.0,
+            comparisonCount = 4,
+        )
+        val cf = CfScorer.score(listOf(readLocalized), graph)
+        assertEquals(0, cf.matchedNodeByBookId[readLocalized.id])
+        val model = SignedPreferenceModel.fit(listOf(readLocalized), emptyList(), graph, cf.matchedNodeByBookId)
+        val recs = DiscoveryEngine.generateGraphRecommendations(listOf(readLocalized), graph, cf, model, limit = 5)
+        assertFalse("Matched multilingual alias node must be deduplicated", recs.any { it.cfNodeIndex == 0 })
+        assertTrue("Unowned sibling work should still be recommended", recs.any { it.cfNodeIndex == 1 })
+    }
+
+    @Test
     fun bug01_rescoreCachedDiscovery_retainsAppleBooksLocalizedNonEnglishPicks() {
         val graph = syntheticSciFiGraph()
         val dune = Book(id = "b1", title = "Dune", author = "Frank Herbert", isbn = "9788834739679", status = ReadingStatus.READ, language = "it")
@@ -242,6 +271,8 @@ class DiscoveryAndPlannerTest {
         if (selfishGeneIdx >= 0) {
             assertTrue("The Selfish Gene must be Non-Fiction", graph.nodeAt(selfishGeneIdx).isNonFiction)
         }
+        val nonFictionRatio = (0 until graph.size).count { graph.nodeAt(it).isNonFiction }.toDouble() / graph.size
+        assertTrue("Expected realistic Non-Fiction ratio (0.10..0.24), got $nonFictionRatio", nonFictionRatio in 0.10..0.24)
 
         val shelf = listOf(
             Book("1", "Dune", "Frank Herbert", "9780441172719", status = ReadingStatus.READ, rating = 1710.0, comparisonCount = 5),

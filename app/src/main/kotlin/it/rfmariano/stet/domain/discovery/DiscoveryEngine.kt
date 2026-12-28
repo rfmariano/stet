@@ -52,14 +52,13 @@ object DiscoveryEngine {
         filter: DiscoveryFilter = DiscoveryFilter.ALL,
         limit: Int = 24,
     ): List<DiscoveryRecommendation> {
-        val deduplicator = LibraryDeduplicator(books, dismissals)
+        val deduplicator = LibraryDeduplicator(books, dismissals, cfResult.matchedNodeByBookId)
         val seriesGuard = SeriesGuard.fromLibrary(books, graph, cfResult.matchedNodeByBookId)
         val allowChildrens = libraryShowsChildrensInterest(books, graph, cfResult.matchedNodeByBookId)
 
         val readAuthorSurnames = if (filter == DiscoveryFilter.NEW_AUTHORS) {
             books.filter { it.status != ReadingStatus.TO_READ }
-                .map { BookTextMatcher.authorSurname(it.author) }
-                .filter { it.isNotEmpty() }
+                .flatMap { BookTextMatcher.authorSurnames(it.author) }
                 .toHashSet()
         } else {
             emptySet()
@@ -161,7 +160,7 @@ object DiscoveryEngine {
         preferredLanguages: List<String> = emptyList(),
     ): List<DiscoveryRecommendation> {
         if (cached.isEmpty()) return emptyList()
-        val deduplicator = LibraryDeduplicator(books, dismissals)
+        val deduplicator = LibraryDeduplicator(books, dismissals, cfResult?.matchedNodeByBookId.orEmpty())
         val seriesGuard = SeriesGuard.fromLibrary(books, graph, cfResult?.matchedNodeByBookId.orEmpty())
         val langSet = preferredLanguages.map { it.lowercase().take(2) }.toHashSet()
 
@@ -219,11 +218,15 @@ object DiscoveryEngine {
         books: List<Book>,
         preferenceModel: SignedPreferenceModel,
         dismissals: List<DismissedRecommendation> = emptyList(),
+        matchedNodeByBookId: Map<String, Int> = emptyMap(),
     ): List<DiscoveryRecommendation> {
-        val deduplicator = LibraryDeduplicator(books, dismissals)
+        val deduplicator = LibraryDeduplicator(books, dismissals, matchedNodeByBookId)
         val merged = LinkedHashMap<String, DiscoveryRecommendation>(cfCandidates.size + liveResults.size)
 
         for (rec in cfCandidates) {
+            if (deduplicator.isOwnedOrDismissed(rec.title, rec.author, rec.isbn, rec.workKey, rec.cfNodeIndex)) {
+                continue
+            }
             val key = "${BookTextMatcher.normalizeTitleKey(rec.title)}|${BookTextMatcher.authorSurname(rec.author)}"
             merged[key] = rec
         }
@@ -320,6 +323,7 @@ object DiscoveryEngine {
             books = books,
             preferenceModel = preferenceModel,
             dismissals = dismissals,
+            matchedNodeByBookId = cfResult?.matchedNodeByBookId.orEmpty(),
         )
         return DiversityReranker.selectDiverse(merged, limit = limit)
     }
@@ -410,8 +414,8 @@ object DiscoveryEngine {
         DiscoveryFilter.FICTION -> !node.isNonFiction
         DiscoveryFilter.NON_FICTION -> node.isNonFiction
         DiscoveryFilter.NEW_AUTHORS -> {
-            val sur = BookTextMatcher.authorSurname(node.author)
-            sur.isEmpty() || sur !in readAuthorSurnames
+            val surnames = BookTextMatcher.authorSurnames(node.author)
+            surnames.isEmpty() || surnames.none { it in readAuthorSurnames }
         }
         DiscoveryFilter.AWARD_WINNERS -> node.isAwardWinner
         DiscoveryFilter.CLASSICS -> {

@@ -17,9 +17,11 @@ import it.rfmariano.stet.model.DismissedRecommendation
 class LibraryDeduplicator(
     books: List<Book>,
     dismissals: List<DismissedRecommendation> = emptyList(),
+    matchedNodeByBookId: Map<String, Int> = emptyMap(),
 ) {
     private val ownedIsbnCores = HashSet<String>(books.size)
     private val ownedWorkKeys = HashSet<String>(books.size)
+    private val ownedNodeIndices = HashSet<Int>(matchedNodeByBookId.size)
     private val ownedBySurname = HashMap<String, MutableList<OwnedTitle>>(books.size)
     private val dismissedNodeIndices = HashSet<Int>(dismissals.size)
     private val dismissedBySurname = HashMap<String, MutableSet<String>>(dismissals.size)
@@ -33,24 +35,31 @@ class LibraryDeduplicator(
 
     init {
         for (book in books) {
+            matchedNodeByBookId[book.id]?.let { idx ->
+                if (idx >= 0) ownedNodeIndices.add(idx)
+            }
             val isbnCore = BookTextMatcher.isbnCore(book.isbn)
             if (isbnCore.isNotEmpty()) ownedIsbnCores.add(isbnCore)
             val wk = BookTextMatcher.normalizeWorkKey(book.workKey)
             if (wk.isNotEmpty()) ownedWorkKeys.add(wk)
 
-            val sur = BookTextMatcher.authorSurname(book.author)
             val tk = BookTextMatcher.normalizeTitleKey(book.title)
-            if (sur.isNotEmpty() && tk.isNotEmpty()) {
-                ownedBySurname.getOrPut(sur) { ArrayList(2) }
-                    .add(OwnedTitle(book.title, tk, book.author))
+            if (tk.isNotEmpty()) {
+                val ownedEntry = OwnedTitle(book.title, tk, book.author)
+                for (sur in BookTextMatcher.authorSurnames(book.author)) {
+                    ownedBySurname.getOrPut(sur) { ArrayList(2) }.add(ownedEntry)
+                }
             }
         }
         for (d in dismissals) {
             if (d.cfNodeIndex >= 0) dismissedNodeIndices.add(d.cfNodeIndex)
-            val tk = d.titleKey.ifBlank { "" }
+            val tk = BookTextMatcher.normalizeTitleKey(d.titleKey)
             if (tk.isNotEmpty()) {
-                if (d.authorSurname.isNotBlank()) {
-                    dismissedBySurname.getOrPut(d.authorSurname) { HashSet(2) }.add(tk)
+                val surnames = BookTextMatcher.authorSurnames(d.authorSurname)
+                if (surnames.isNotEmpty()) {
+                    for (sur in surnames) {
+                        dismissedBySurname.getOrPut(sur) { HashSet(2) }.add(tk)
+                    }
                 } else {
                     dismissedTitleOnly.add(tk)
                 }
@@ -65,30 +74,26 @@ class LibraryDeduplicator(
         workKey: String = "",
         cfNodeIndex: Int = -1,
     ): Boolean {
-        if (cfNodeIndex >= 0 && cfNodeIndex in dismissedNodeIndices) return true
+        if (cfNodeIndex >= 0 && (cfNodeIndex in dismissedNodeIndices || cfNodeIndex in ownedNodeIndices)) {
+            return true
+        }
         val wk = BookTextMatcher.normalizeWorkKey(workKey)
         if (wk.isNotEmpty() && wk in ownedWorkKeys) return true
         val core = BookTextMatcher.isbnCore(isbn)
         if (core.isNotEmpty() && core in ownedIsbnCores) return true
 
-        val sur = BookTextMatcher.authorSurname(author)
         val candKey = BookTextMatcher.normalizeTitleKey(title)
         if (candKey.isEmpty()) return false
 
         if (candKey in dismissedTitleOnly) return true
-        if (sur.isNotEmpty()) {
+        val surnames = BookTextMatcher.authorSurnames(author)
+        for (sur in surnames) {
             if (dismissedBySurname[sur]?.contains(candKey) == true) return true
-            val sameAuthorBooks = ownedBySurname[sur]
-            if (sameAuthorBooks != null) {
-                for (owned in sameAuthorBooks) {
-                    if (owned.titleKey == candKey && BookTextMatcher.isSameAuthor(owned.rawAuthor, author)) {
-                        return true
-                    }
-                    if (BookTextMatcher.isSameAuthor(owned.rawAuthor, author) &&
-                        BookTextMatcher.isSameWorkTitle(owned.rawTitle, title)
-                    ) {
-                        return true
-                    }
+            val sameAuthorBooks = ownedBySurname[sur] ?: continue
+            for (owned in sameAuthorBooks) {
+                if (!BookTextMatcher.isSameAuthor(owned.rawAuthor, author)) continue
+                if (owned.titleKey == candKey || BookTextMatcher.isSameWorkTitle(owned.rawTitle, title)) {
+                    return true
                 }
             }
         }

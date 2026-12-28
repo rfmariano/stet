@@ -15,11 +15,15 @@ object BookTextMatcher {
 
     private val NON_ALNUM_SPACE_RE = Regex("[^a-z0-9\\s]")
     private val MULTI_SPACE_RE = Regex("\\s+")
-    private val SUBTITLE_SPLIT_RE = Regex("\\s*[:(\\[—–]\\s*.*$")
-    private val LEADING_ARTICLE_RE = Regex("^(?:the|a|an|il|lo|la|i|gli|le|un|uno|una|el|los|las|der|die|das|le|les)\\s+")
+    // Split on `:`, `(`, `[`, em/en-dash, OR Italian period-separated subtitles (`". "` after >= 4 non-dot chars so "Mr.", "Mrs.", "Dr.", "22.11.63", "... Trotzdem" stay intact).
+    private val SUBTITLE_SPLIT_RE = Regex("(?:\\s*[:(\\[—–]\\s*|(?<=[^\\s.]{4})\\.\\s+).*$")
+    private val LEADING_ARTICLE_RE = Regex("^(?:the|a|an|il|lo|la|i|gli|le|un|uno|una|el|los|las|der|die|das|les)\\s+")
     private val COMBINING_MARKS_RE = Regex("\\p{Mn}+")
     private val HTML_TAG_RE = Regex("<[^>]+>")
     private val PAREN_SERIES_RE = Regex("\\s*\\([^)]*(?:#\\d+|book\\s+\\d+|vol\\.?\\s+\\d+|trilogy|series|saga|chronicles)[^)]*\\)", RegexOption.IGNORE_CASE)
+    private val EDITION_SUFFIX_RE = Regex("\\s*(?:adapted\\s+for\\s+young\\s+(?:adults|readers)|young\\s+readers'?\\s+edition|anniversary\\s+edition|illustrated\\s+edition|graphic\\s+novel\\s+adaptation).*$", RegexOption.IGNORE_CASE)
+    private val AUTHOR_SPLIT_RE = Regex("\\s*(?:,|;|&|\\band\\b)\\s*", RegexOption.IGNORE_CASE)
+    private val AUTHOR_SUFFIXES = setOf("jr", "sr", "ii", "iii", "iv")
 
     private val SPAM_OR_BOX_SET_RE = Regex(
         """(?i)\b(box\s*set|boxed\s*set|complete\s+(?:series|trilogy|collection|works|novels|stories)|""" +
@@ -79,7 +83,8 @@ object BookTextMatcher {
     fun normalizeTitleKey(title: String): String {
         if (title.isBlank()) return ""
         val withoutSeries = PAREN_SERIES_RE.replace(title, "")
-        val base = SUBTITLE_SPLIT_RE.replace(withoutSeries, "")
+        val withoutEdition = EDITION_SUFFIX_RE.replace(withoutSeries, "")
+        val base = SUBTITLE_SPLIT_RE.replace(withoutEdition, "")
         val cleaned = normalizeSpaceLower(base)
         val stripped = LEADING_ARTICLE_RE.replaceFirst(cleaned, "")
         return stripped.replace(" ", "")
@@ -98,8 +103,28 @@ object BookTextMatcher {
     fun authorSurname(author: String): String {
         val norm = normalizeSpaceLower(author)
         if (norm.isEmpty()) return ""
-        val lastSpace = norm.lastIndexOf(' ')
-        return if (lastSpace >= 0) norm.substring(lastSpace + 1) else norm
+        val parts = norm.split(' ')
+        for (i in parts.lastIndex downTo 0) {
+            if (parts[i] !in AUTHOR_SUFFIXES) return parts[i]
+        }
+        return parts.last()
+    }
+
+    /**
+     * Returns all distinct author surnames in a possibly multi-author string
+     * (e.g. "Frank Muller, Stephen King" -> ["muller", "king"]).
+     */
+    fun authorSurnames(author: String): List<String> {
+        if (author.isBlank()) return emptyList()
+        val segments = AUTHOR_SPLIT_RE.split(author)
+        val out = ArrayList<String>(segments.size)
+        for (seg in segments) {
+            val sur = authorSurname(seg)
+            if (sur.length >= 2 && sur !in out) {
+                out.add(sur)
+            }
+        }
+        return out
     }
 
     fun contentWords(text: String): Set<String> {
@@ -172,7 +197,8 @@ object BookTextMatcher {
 
     /**
      * Author-aware same-work check. Does NOT allow short substrings like "dune" to match
-     * "dunemessiah" (fixes Bug #2!).
+     * "dunemessiah" (fixes Bug #2!), while supporting cross-language aliases, slight spelling
+     * variants, and same-author Romance↔English cognate titles.
      */
     fun isSameWorkTitle(titleA: String, titleB: String): Boolean {
         val keyA = normalizeTitleKey(titleA)
@@ -185,31 +211,111 @@ object BookTextMatcher {
         val fullB = normalizeFullTitle(titleB)
         if (fullA == fullB) return true
 
-        // High Jaccard overlap on content words (protects against sequel collisions like Dune vs Dune Messiah)
-        val wordsA = contentWords(SUBTITLE_SPLIT_RE.replace(titleA, ""))
-        val wordsB = contentWords(SUBTITLE_SPLIT_RE.replace(titleB, ""))
+        // Close spelling match for long titles (e.g., transliterations) without colliding short titles
+        if (keyA.length >= 6 && keyB.length >= 6 && isCloseTitleSpell(keyA, keyB)) {
+            return true
+        }
+
+        // High Jaccard overlap or Romance↔English cognate match on content words
+        // (both require >= 2 content words on each side so "Dune" never matches "Dune Messiah")
+        val wordsA = contentWords(SUBTITLE_SPLIT_RE.replace(PAREN_SERIES_RE.replace(titleA, ""), ""))
+        val wordsB = contentWords(SUBTITLE_SPLIT_RE.replace(PAREN_SERIES_RE.replace(titleB, ""), ""))
         if (wordsA.size >= 2 && wordsB.size >= 2) {
             val inter = wordsA.count { it in wordsB }
             val union = wordsA.size + wordsB.size - inter
             if (union > 0 && inter.toDouble() / union >= 0.85) {
                 return true
             }
+            if (isCognateTitleMatch(wordsA, wordsB)) {
+                return true
+            }
         }
         return false
     }
 
+    internal fun isCloseTitleSpell(a: String, b: String): Boolean {
+        if (a == b) return true
+        if (kotlin.math.abs(a.length - b.length) > 4) return false
+        return levenshteinSimilarity(a, b) >= 0.84
+    }
+
+    internal fun isCognateTitleMatch(wordsA: Set<String>, wordsB: Set<String>): Boolean {
+        val longA = wordsA.filter { it.length >= 4 }
+        val longB = wordsB.filter { it.length >= 4 }
+        if (longA.size < 2 || longB.size < 2) return false
+        var strongMatches = 0
+        var weakMatches = 0
+        for (wa in longA) {
+            when {
+                longB.any { isStrongCognate(wa, it) } -> {
+                    strongMatches++
+                    weakMatches++
+                }
+                longB.any { isWeakCognate(wa, it) } -> {
+                    weakMatches++
+                }
+            }
+        }
+        val minWords = minOf(longA.size, longB.size)
+        return (strongMatches >= 1 && weakMatches >= 2 && weakMatches.toDouble() / minWords >= 0.65) ||
+            (strongMatches >= 2 && strongMatches.toDouble() / minWords >= 0.60)
+    }
+
+    private fun commonPrefixLength(a: String, b: String): Int {
+        val n = minOf(a.length, b.length)
+        var i = 0
+        while (i < n && a[i] == b[i]) i++
+        return i
+    }
+
+    private fun levenshteinSimilarity(a: String, b: String): Double {
+        val maxLen = maxOf(a.length, b.length)
+        if (maxLen == 0) return 1.0
+        val prev = IntArray(b.length + 1) { it }
+        val curr = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curr[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = minOf(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+            }
+            System.arraycopy(curr, 0, prev, 0, b.length + 1)
+        }
+        return 1.0 - (prev[b.length].toDouble() / maxLen)
+    }
+
+    private fun isStrongCognate(a: String, b: String): Boolean {
+        if (a == b) return true
+        val prefix = commonPrefixLength(a, b)
+        if (prefix >= 6 && minOf(a.length, b.length) >= 7) return true
+        return minOf(a.length, b.length) >= 5 && levenshteinSimilarity(a, b) >= 0.72
+    }
+
+    private fun isWeakCognate(a: String, b: String): Boolean {
+        if (isStrongCognate(a, b)) return true
+        val prefix = commonPrefixLength(a, b)
+        return minOf(a.length, b.length) >= 5 && prefix >= 2 && levenshteinSimilarity(a, b) >= 0.55
+    }
+
     fun isSameAuthor(authorA: String, authorB: String): Boolean {
-        val surA = authorSurname(authorA)
-        val surB = authorSurname(authorB)
-        if (surA.isEmpty() || surB.isEmpty()) return false
-        if (surA != surB) return false
-        val normA = normalizeAuthorKey(authorA)
-        val normB = normalizeAuthorKey(authorB)
-        if (normA == normB) return true
-        // First initial check when both have first names
-        val firstA = normA.firstOrNull()
-        val firstB = normB.firstOrNull()
-        return firstA == null || firstB == null || firstA == firstB
+        if (authorA.isBlank() || authorB.isBlank()) return false
+        val segsA = AUTHOR_SPLIT_RE.split(authorA)
+        val segsB = AUTHOR_SPLIT_RE.split(authorB)
+        for (sa in segsA) {
+            val surA = authorSurname(sa)
+            if (surA.length < 2) continue
+            val normA = normalizeAuthorKey(sa)
+            val firstA = normA.firstOrNull()
+            for (sb in segsB) {
+                val surB = authorSurname(sb)
+                if (surA != surB) continue
+                val normB = normalizeAuthorKey(sb)
+                if (normA == normB) return true
+                val firstB = normB.firstOrNull()
+                if (firstA == null || firstB == null || firstA == firstB) return true
+            }
+        }
+        return false
     }
 
     fun stripHtmlPreservingParagraphs(raw: String): String {

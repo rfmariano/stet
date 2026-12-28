@@ -29,8 +29,7 @@ object DiversityReranker {
         val readAuthorSurnames = if (filter == DiscoveryFilter.NEW_AUTHORS) {
             libraryBooks
                 .filter { it.status != ReadingStatus.TO_READ } // Bug B-09 fix!
-                .map { BookTextMatcher.authorSurname(it.author) }
-                .filter { it.isNotEmpty() }
+                .flatMap { BookTextMatcher.authorSurnames(it.author) }
                 .toHashSet()
         } else {
             emptySet()
@@ -42,8 +41,8 @@ object DiversityReranker {
                 DiscoveryFilter.FICTION -> !rec.isNonFiction
                 DiscoveryFilter.NON_FICTION -> rec.isNonFiction
                 DiscoveryFilter.NEW_AUTHORS -> {
-                    val sur = BookTextMatcher.authorSurname(rec.author)
-                    sur.isEmpty() || sur !in readAuthorSurnames
+                    val surnames = BookTextMatcher.authorSurnames(rec.author)
+                    surnames.isEmpty() || surnames.none { it in readAuthorSurnames }
                 }
                 DiscoveryFilter.AWARD_WINNERS -> rec.isAwardWinner
                 DiscoveryFilter.CLASSICS -> rec.firstPublishYear in 1..1975 || "classics" in rec.tags

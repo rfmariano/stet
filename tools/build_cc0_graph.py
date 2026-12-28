@@ -166,12 +166,37 @@ ADULT_CROSSOVER_RE = re.compile(
 NON_ASCII_STRIP_RE = re.compile(r"[^a-z0-9\s]")
 WHITESPACE_RE = re.compile(r"\s+")
 SUBTITLE_RE = re.compile(r"\s*[:(\[].*$")
+KOTLIN_PAREN_SERIES_RE = re.compile(
+    r"\s*\([^)]*(?:#\d+|book\s+\d+|vol\.?\s+\d+|trilogy|series|saga|chronicles)[^)]*\)",
+    re.IGNORECASE,
+)
+KOTLIN_EDITION_SUFFIX_RE = re.compile(
+    r"\s*(?:adapted\s+for\s+young\s+(?:adults|readers)|young\s+readers'?\s+edition|"
+    r"anniversary\s+edition|illustrated\s+edition|graphic\s+novel\s+adaptation).*$",
+    re.IGNORECASE,
+)
+KOTLIN_SUBTITLE_SPLIT_RE = re.compile(r"(?:\s*[:(\[—–]\s*|(?<=[^\s.]{4})\.\s+).*$")
+KOTLIN_LEADING_ARTICLE_RE = re.compile(
+    r"^(?:the|a|an|il|lo|la|i|gli|le|un|uno|una|el|los|las|der|die|das|les)\s+"
+)
 
 
 def normalize_key(text: str) -> str:
     s = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
     s = NON_ASCII_STRIP_RE.sub(" ", s)
     return WHITESPACE_RE.sub(" ", s).strip()
+
+
+def normalize_title_key_compact(title: str) -> str:
+    """Matches Kotlin BookTextMatcher.normalizeTitleKey for zero-allocation alias lookup."""
+    if not title or not title.strip():
+        return ""
+    s = KOTLIN_PAREN_SERIES_RE.sub("", title)
+    s = KOTLIN_EDITION_SUFFIX_RE.sub("", s)
+    s = KOTLIN_SUBTITLE_SPLIT_RE.sub("", s)
+    s = normalize_key(s)
+    s = KOTLIN_LEADING_ARTICLE_RE.sub("", s, count=1)
+    return s.replace(" ", "")
 
 
 def normalize_title_short(title: str) -> str:
@@ -214,12 +239,15 @@ class WorkRecord:
     work_key: str
     title: str
     author: str
+    ol_title: str = ""
     isbn: str = ""
     first_publish_year: int = 0
     avg_rating: float = 0.0
     ratings_count: int = 0
     readinglog_count: int = 0
     subjects: list[str] = field(default_factory=list)
+    wd_genres: list[str] = field(default_factory=list)
+    aliases: list[str] = field(default_factory=list)
     tags: list[str] = field(default_factory=list)
     country: str = ""
     series: str = ""
@@ -455,6 +483,52 @@ def query_wikidata_enrichment(
     wd_cache = cache_dir / "wikidata_enrichment.json"
     if wd_cache.exists():
         data = json.loads(wd_cache.read_text(encoding="utf-8"))
+        changed = False
+        headers = {"Accept": "application/sparql-results+json", "User-Agent": USER_AGENT}
+        if data.get("by_ol") and not any("multilingual_labels" in v for v in data["by_ol"].values()):
+            print("[stage 3b] Fetching Wikidata CC0 multilingual labels (en/it/es/fr/de/pt) for matched works...")
+            matched_ols = sorted(data["by_ol"].keys())
+            ml_chunk = 180
+            for start in range(0, len(matched_ols), ml_chunk):
+                chunk = matched_ols[start : start + ml_chunk]
+                vals = " ".join(f'"{wk}"' for wk in chunk)
+                q = f"""
+                SELECT ?ol (GROUP_CONCAT(DISTINCT ?lbl; SEPARATOR="|") AS ?labels) WHERE {{
+                  VALUES ?ol {{ {vals} }}
+                  ?work wdt:P648 ?ol .
+                  {{ ?work rdfs:label ?lbl . }} UNION {{ ?work skos:altLabel ?lbl . }}
+                  FILTER(LANG(?lbl) IN ("en", "it", "es", "fr", "de", "pt"))
+                }}
+                GROUP BY ?ol
+                """
+                for attempt in range(4):
+                    try:
+                        resp = session.post(WIKIDATA_SPARQL_URL, data={"query": q}, headers=headers, timeout=60)
+                        if resp.status_code in (429, 502, 503, 504):
+                            time.sleep(3.0 * (attempt + 1))
+                            continue
+                        resp.raise_for_status()
+                        rows = resp.json().get("results", {}).get("bindings", [])
+                        for r in rows:
+                            ol = r["ol"]["value"]
+                            raw_lbls = r.get("labels", {}).get("value", "")
+                            if raw_lbls and ol in data["by_ol"]:
+                                data["by_ol"][ol]["multilingual_labels"] = [
+                                    s.strip() for s in raw_lbls.split("|") if s.strip()
+                                ]
+                        print(f"  Wikidata [multilingual {start}..{start + len(chunk)}]: {len(rows):,} works")
+                        break
+                    except Exception as e:
+                        print(f"  Wikidata [multilingual {start}..{start + len(chunk)}] attempt {attempt + 1} failed: {e}")
+                        time.sleep(3.0 * (attempt + 1))
+                time.sleep(0.25)
+            changed = True
+        if not data.get("by_title_author"):
+            print("[stage 3c] Backfilling Wikidata by (title, author) for works without P648...")
+            data["by_title_author"] = _fetch_wikidata_by_title_author(works, data.get("by_ol", {}), session, headers)
+            changed = True
+        if changed:
+            wd_cache.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         print(f"  [cache] loaded Wikidata enrichment: {len(data['by_ol']):,} by OL, {len(data['by_title_author']):,} by title/author, {len(data['prestige_authors']):,} prestige authors")
         return data, set(data["prestige_authors"])
 
@@ -507,6 +581,7 @@ def query_wikidata_enrichment(
         SELECT ?ol ?workLabel ?seriesLabel ?ordinal ?countryLabel ?authorCountryLabel
                (COUNT(DISTINCT ?award) AS ?awardCount)
                (COUNT(DISTINCT ?adapt) AS ?adaptCount)
+               (GROUP_CONCAT(DISTINCT ?genreLabel; SEPARATOR="|") AS ?genres)
                (SAMPLE(?enwiki) AS ?enArticle)
                (SAMPLE(?itwiki) AS ?itArticle)
         WHERE {{
@@ -522,6 +597,7 @@ def query_wikidata_enrichment(
           OPTIONAL {{ ?work wdt:P50/wdt:P27 ?ac . ?ac rdfs:label ?authorCountryLabel . FILTER(LANG(?authorCountryLabel) = "en") }}
           OPTIONAL {{ ?work wdt:P166 ?award . }}
           OPTIONAL {{ ?adapt wdt:P144 ?work . }}
+          OPTIONAL {{ ?work wdt:P136 ?genre . ?genre rdfs:label ?genreLabel . FILTER(LANG(?genreLabel) = "en") }}
           OPTIONAL {{
             ?enwiki schema:about ?work ; schema:isPartOf <https://en.wikipedia.org/> .
           }}
@@ -536,6 +612,8 @@ def query_wikidata_enrichment(
         for r in rows:
             ol = r["ol"]["value"]
             cur = by_ol.setdefault(ol, {})
+            if "workLabel" in r and not cur.get("en_label"):
+                cur["en_label"] = r["workLabel"]["value"]
             if "seriesLabel" in r and not cur.get("series"):
                 cur["series"] = r["seriesLabel"]["value"]
             if "ordinal" in r and not cur.get("series_pos"):
@@ -549,66 +627,44 @@ def query_wikidata_enrichment(
                 cur["award"] = True
             if int(r.get("adaptCount", {}).get("value", "0")) > 0:
                 cur["adapt"] = True
+            genres_raw = r.get("genres", {}).get("value", "")
+            if genres_raw:
+                merged_g = set(cur.get("genres") or [])
+                for g in genres_raw.split("|"):
+                    g_clean = g.strip().lower()
+                    if g_clean:
+                        merged_g.add(g_clean)
+                cur["genres"] = sorted(merged_g)
             if "enArticle" in r and not cur.get("enwiki"):
                 cur["enwiki"] = r["enArticle"]["value"].rsplit("/wiki/", 1)[-1]
             if "itArticle" in r and not cur.get("itwiki"):
                 cur["itwiki"] = r["itArticle"]["value"].rsplit("/wiki/", 1)[-1]
         time.sleep(0.25)
 
-    # 3. Notable literary works with series/awards/adaptations/countries by title+author fallback
-    # (Fixes Dune, Diary of a Young Girl, The Selfish Gene when P648 is absent on Wikidata!)
-    fallback_query = """
-    SELECT ?title ?authorLabel ?seriesLabel ?ordinal ?countryLabel
-           (COUNT(DISTINCT ?award) AS ?awardCount)
-           (COUNT(DISTINCT ?adapt) AS ?adaptCount)
-           (SAMPLE(?enwiki) AS ?enArticle)
-           (SAMPLE(?itwiki) AS ?itArticle)
-    WHERE {
-      ?work wdt:P31/wdt:P279* wd:Q7725634 ;
-            wdt:P50 ?author ;
-            rdfs:label ?title .
-      FILTER(LANG(?title) = "en")
-      ?enwiki schema:about ?work ; schema:isPartOf <https://en.wikipedia.org/> .
-      ?author rdfs:label ?authorLabel . FILTER(LANG(?authorLabel) = "en")
-      OPTIONAL {
-        ?work p:P179 ?seriesStmt .
-        ?seriesStmt ps:P179 ?series .
-        OPTIONAL { ?seriesStmt pq:P1545 ?ordinal . }
-        ?series rdfs:label ?seriesLabel . FILTER(LANG(?seriesLabel) = "en")
-      }
-      OPTIONAL { ?work wdt:P495 ?country . ?country rdfs:label ?countryLabel . FILTER(LANG(?countryLabel) = "en") }
-      OPTIONAL { ?work wdt:P166 ?award . }
-      OPTIONAL { ?adapt wdt:P144 ?work . }
-      OPTIONAL { ?itwiki schema:about ?work ; schema:isPartOf <https://it.wikipedia.org/> . }
-    }
-    GROUP BY ?title ?authorLabel ?seriesLabel ?ordinal ?countryLabel
-    LIMIT 25000
-    """
-    fb_rows = run_sparql(fallback_query, "notable_literary_fallback")
-    by_title_author: dict[str, dict[str, Any]] = {}
-    for r in fb_rows:
-        t_key = normalize_title_short(r["title"]["value"])
-        a_sur = author_surname(r["authorLabel"]["value"])
-        if not t_key or not a_sur:
-            continue
-        k = f"{t_key}|{a_sur}"
-        cur = by_title_author.setdefault(k, {})
-        if "seriesLabel" in r and not cur.get("series"):
-            cur["series"] = r["seriesLabel"]["value"]
-        if "ordinal" in r and not cur.get("series_pos"):
-            m = re.search(r"\d+(?:\.\d+)?", r["ordinal"]["value"])
-            if m:
-                cur["series_pos"] = float(m.group(0))
-        if "countryLabel" in r and not cur.get("country"):
-            cur["country"] = r["countryLabel"]["value"]
-        if int(r.get("awardCount", {}).get("value", "0")) > 0:
-            cur["award"] = True
-        if int(r.get("adaptCount", {}).get("value", "0")) > 0:
-            cur["adapt"] = True
-        if "enArticle" in r and not cur.get("enwiki"):
-            cur["enwiki"] = r["enArticle"]["value"].rsplit("/wiki/", 1)[-1]
-        if "itArticle" in r and not cur.get("itwiki"):
-            cur["itwiki"] = r["itArticle"]["value"].rsplit("/wiki/", 1)[-1]
+    # 2b. Multilingual labels & altLabels (en/it/es/fr/de/pt) for matched P648 works
+    matched_ols = sorted(by_ol.keys())
+    for start in range(0, len(matched_ols), chunk_size):
+        chunk = matched_ols[start : start + chunk_size]
+        vals = " ".join(f'"{wk}"' for wk in chunk)
+        q_ml = f"""
+        SELECT ?ol (GROUP_CONCAT(DISTINCT ?lbl; SEPARATOR="|") AS ?labels) WHERE {{
+          VALUES ?ol {{ {vals} }}
+          ?work wdt:P648 ?ol .
+          {{ ?work rdfs:label ?lbl . }} UNION {{ ?work skos:altLabel ?lbl . }}
+          FILTER(LANG(?lbl) IN ("en", "it", "es", "fr", "de", "pt"))
+        }}
+        GROUP BY ?ol
+        """
+        ml_rows = run_sparql(q_ml, f"multilingual {start}..{start + len(chunk)}")
+        for r in ml_rows:
+            ol = r["ol"]["value"]
+            raw_lbls = r.get("labels", {}).get("value", "")
+            if raw_lbls and ol in by_ol:
+                by_ol[ol]["multilingual_labels"] = [s.strip() for s in raw_lbls.split("|") if s.strip()]
+        time.sleep(0.25)
+
+    # 3. Chunked Wikidata lookup by exact English title + author for works missing P648
+    by_title_author = _fetch_wikidata_by_title_author(works, by_ol, session, headers)
 
     result = {
         "by_ol": by_ol,
@@ -617,6 +673,135 @@ def query_wikidata_enrichment(
     }
     wd_cache.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     return result, prestige_authors
+
+
+def _fetch_wikidata_by_title_author(
+    works: dict[str, WorkRecord],
+    by_ol: dict[str, dict[str, Any]],
+    session: requests.Session,
+    headers: dict[str, str],
+) -> dict[str, dict[str, Any]]:
+    """
+    Fast chunked VALUES ?title lookup on Wikidata for works that do not carry a P648 link.
+    Verified by author surname so homonymous titles by different authors never collide.
+    """
+    unmatched_titles: list[str] = []
+    seen_titles: set[str] = set()
+    wanted_pairs: set[str] = set()
+    for wk, w in works.items():
+        if wk in by_ol:
+            continue
+        clean_t = SUBTITLE_RE.sub("", w.title).strip()
+        sur = author_surname(w.author)
+        if not clean_t or not sur or len(clean_t) < 3 or len(clean_t) > 90:
+            continue
+        wanted_pairs.add(f"{normalize_title_short(clean_t)}|{sur}")
+        if clean_t not in seen_titles:
+            seen_titles.add(clean_t)
+            unmatched_titles.append(clean_t)
+    unmatched_titles.sort()
+
+    by_title_author: dict[str, dict[str, Any]] = {}
+    chunk_size = 100
+    for start in range(0, len(unmatched_titles), chunk_size):
+        chunk = unmatched_titles[start : start + chunk_size]
+        vals = " ".join('"' + t.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ") + '"@en' for t in chunk)
+        q = f"""
+        SELECT ?title ?authorLabel ?seriesLabel ?ordinal ?countryLabel
+               (COUNT(DISTINCT ?award) AS ?awardCount)
+               (COUNT(DISTINCT ?adapt) AS ?adaptCount)
+               (GROUP_CONCAT(DISTINCT ?genreLabel; SEPARATOR="|") AS ?genres)
+               (GROUP_CONCAT(DISTINCT ?lbl; SEPARATOR="|") AS ?mlLabels)
+               (SAMPLE(?enwiki) AS ?enArticle)
+               (SAMPLE(?itwiki) AS ?itArticle)
+        WHERE {{
+          VALUES ?title {{ {vals} }}
+          ?work rdfs:label ?title ;
+                wdt:P50 ?author .
+          ?author rdfs:label ?authorLabel . FILTER(LANG(?authorLabel) = "en")
+          OPTIONAL {{
+            ?work p:P179 ?seriesStmt .
+            ?seriesStmt ps:P179 ?series .
+            OPTIONAL {{ ?seriesStmt pq:P1545 ?ordinal . }}
+            ?series rdfs:label ?seriesLabel . FILTER(LANG(?seriesLabel) = "en")
+          }}
+          OPTIONAL {{ ?work wdt:P495 ?country . ?country rdfs:label ?countryLabel . FILTER(LANG(?countryLabel) = "en") }}
+          OPTIONAL {{ ?work wdt:P166 ?award . }}
+          OPTIONAL {{ ?adapt wdt:P144 ?work . }}
+          OPTIONAL {{ ?work wdt:P136 ?genre . ?genre rdfs:label ?genreLabel . FILTER(LANG(?genreLabel) = "en") }}
+          OPTIONAL {{
+            {{ ?work rdfs:label ?lbl . }} UNION {{ ?work skos:altLabel ?lbl . }}
+            FILTER(LANG(?lbl) IN ("en", "it", "es", "fr", "de", "pt"))
+          }}
+          OPTIONAL {{ ?enwiki schema:about ?work ; schema:isPartOf <https://en.wikipedia.org/> . }}
+          OPTIONAL {{ ?itwiki schema:about ?work ; schema:isPartOf <https://it.wikipedia.org/> . }}
+        }}
+        GROUP BY ?title ?authorLabel ?seriesLabel ?ordinal ?countryLabel
+        """
+        rows: list[dict[str, Any]] = []
+        for attempt in range(3):
+            try:
+                resp = session.post(WIKIDATA_SPARQL_URL, data={"query": q}, headers=headers, timeout=45)
+                if resp.status_code in (429, 502, 503, 504):
+                    time.sleep(2.5 * (attempt + 1))
+                    continue
+                resp.raise_for_status()
+                rows = resp.json().get("results", {}).get("bindings", [])
+                break
+            except Exception as e:
+                print(f"  Wikidata [title_author {start}..{start + len(chunk)}] attempt {attempt + 1} failed: {e}")
+                time.sleep(2.5 * (attempt + 1))
+
+        matched_in_chunk = 0
+        for r in rows:
+            t_key = normalize_title_short(r["title"]["value"])
+            a_sur = author_surname(r["authorLabel"]["value"])
+            if not t_key or not a_sur:
+                continue
+            k = f"{t_key}|{a_sur}"
+            if k not in wanted_pairs:
+                continue
+            if k not in by_title_author:
+                matched_in_chunk += 1
+            cur = by_title_author.setdefault(k, {})
+            if not cur.get("en_label"):
+                cur["en_label"] = r["title"]["value"]
+            if "seriesLabel" in r and not cur.get("series"):
+                cur["series"] = r["seriesLabel"]["value"]
+            if "ordinal" in r and not cur.get("series_pos"):
+                m = re.search(r"\d+(?:\.\d+)?", r["ordinal"]["value"])
+                if m:
+                    cur["series_pos"] = float(m.group(0))
+            if "countryLabel" in r and not cur.get("country"):
+                cur["country"] = r["countryLabel"]["value"]
+            if int(r.get("awardCount", {}).get("value", "0")) > 0:
+                cur["award"] = True
+            if int(r.get("adaptCount", {}).get("value", "0")) > 0:
+                cur["adapt"] = True
+            genres_raw = r.get("genres", {}).get("value", "")
+            if genres_raw:
+                merged_g = set(cur.get("genres") or [])
+                for g in genres_raw.split("|"):
+                    g_clean = g.strip().lower()
+                    if g_clean:
+                        merged_g.add(g_clean)
+                cur["genres"] = sorted(merged_g)
+            ml_raw = r.get("mlLabels", {}).get("value", "")
+            if ml_raw:
+                merged_ml = set(cur.get("multilingual_labels") or [])
+                for lbl in ml_raw.split("|"):
+                    lbl_clean = lbl.strip()
+                    if lbl_clean:
+                        merged_ml.add(lbl_clean)
+                cur["multilingual_labels"] = sorted(merged_ml)
+            if "enArticle" in r and not cur.get("enwiki"):
+                cur["enwiki"] = r["enArticle"]["value"].rsplit("/wiki/", 1)[-1]
+            if "itArticle" in r and not cur.get("itwiki"):
+                cur["itwiki"] = r["itArticle"]["value"].rsplit("/wiki/", 1)[-1]
+        if (start // chunk_size) % 10 == 0 or start + chunk_size >= len(unmatched_titles):
+            print(f"  Wikidata [title_author {start}..{start + len(chunk)} / {len(unmatched_titles)}]: +{matched_in_chunk} (total {len(by_title_author):,})")
+        time.sleep(0.2)
+    return by_title_author
 
 
 def extract_tags(subjects: list[str], title: str) -> list[str]:
@@ -689,63 +874,131 @@ def classify_box_set_or_noise(title: str, subjects: list[str], is_non_fiction: b
 
 def impute_macro_genre(works: list[WorkRecord]) -> None:
     """
-    Calibrated MacroGenre imputer (fiction vs non-fiction) using clear OL subject anchors +
-    TF-IDF logistic regression on subjects + title so classics like 'The Diary of a Young Girl'
-    and 'The Selfish Gene' are accurately classified as non-fiction.
+    Calibrated MacroGenre imputer (fiction vs non-fiction) combining:
+      1. Explicit Open Library fiction vs non-fiction subject counts (without double-counting
+         "non-fiction" as "fiction" and without treating topic tags like philosophy/history/
+         psychology/politics/war as non-fiction overrides on fiction works).
+      2. Structured Wikidata P136 genres (e.g. dystopian fiction, novella, essay, memoir).
+      3. Calibrated TF-IDF LogisticRegression ONLY for genuinely unanchored works (threshold 0.62).
     """
-    # Step 1: Deterministic anchors
-    y_anchor: list[int] = []
-    texts_anchor: list[str] = []
-    all_texts: list[str] = []
-
+    explicit_nf_subj_re = re.compile(r"(?i)\bnon[\s-]?fiction\b")
+    explicit_fic_subj_re = re.compile(
+        r"(?i)\b(fiction|novels?|short\s+stories|novellas?|fictional|poetry|poems?|plays?|drama|"
+        r"science\s+fiction|fantasy\s+fiction|dystopian\s+fiction|historical\s+fiction|"
+        r"mystery\s+fiction|horror\s+fiction|romans?\b|romanz[oi]\b|bildungsroman)\b"
+    )
+    strong_nf_subj_re = re.compile(
+        r"(?i)\b(non[\s-]?fiction|biography|autobiography|memoirs?|diaries|"
+        r"popular\s+science|self[\s-]help|true\s+crime|essays|journalism|cookbooks?|"
+        r"personal\s+narratives|conduct\s+of\s+life|textbooks?)\b"
+    )
     nf_title_re = re.compile(
         r"(?i)\b(diary\s+of|autobiography|memoir|biography|history\s+of|brief\s+history|"
         r"selfish\s+gene|origin\s+of\s+species|thinking,?\s+fast\s+and\s+slow|sapiens|"
         r"guns,?\s+germs|meditations|art\s+of\s+war|wealth\s+of\s+nations|freakonomics|"
         r"atomic\s+habits|principles\s+of|introduction\s+to|elements\s+of)\b"
     )
-    fic_subj_re = re.compile(r"(?i)\b(fiction|novels?|short\s+stories|fantasy|science\s+fiction|thriller|mystery|horror|romance|poetry|plays|drama)\b")
-    nf_subj_re = re.compile(r"(?i)\b(nonfiction|non-fiction|biography|autobiography|memoir|diaries|history|philosophy|psychology|economics|science|biology|evolution|physics|politics|sociology|essays|true\s+crime|self-help|journalism)\b")
 
+    strong_fic_tags = {
+        "science-fiction", "hard-sci-fi", "cyberpunk", "space-opera", "dystopia",
+        "fantasy", "magical-realism", "horror", "gothic", "mystery", "thriller",
+        "historical-fiction", "literary-fiction", "romance", "short-stories",
+        "poetry", "drama", "young-adult",
+    }
+    strong_nf_tags = {
+        "biography", "memoir", "popular-science", "economics", "self-help",
+        "true-crime", "essays", "food", "travel", "technology",
+    }
+    wd_nf_kw = (
+        "non-fiction", "nonfiction", "biography", "autobiography", "memoir",
+        "essay", "historiography", "popular science", "self-help", "journalism",
+        "reportage", "diary", "travel literature", "textbook", "treatise",
+        "monograph", "reference", "cookbook", "true crime", "manifesto", "lecture",
+    )
+    wd_fic_kw = (
+        "fiction", "novel", "novella", "short story", "fantasy", "dystopia",
+        "utopia", "horror", "thriller", "mystery", "detective", "romance",
+        "fable", "satire", "play", "drama", "tragedy", "comedy", "poetry",
+        "epic", "fairy tale", "comics", "manga", "graphic novel", "bildungsroman",
+        "picaresque", "allegory", "crime", "adventure", "western",
+    )
+
+    y_anchor: list[int] = []
+    all_texts: list[str] = []
     hard_labels: dict[int, int] = {}
-    for idx, w in enumerate(works):
-        doc = f"{w.title} " + " ".join(w.subjects) + " " + " ".join(w.tags)
-        all_texts.append(doc)
-        fic_score = sum(1 for t in w.tags if t in FICTION_TAGS)
-        nf_score = sum(1 for t in w.tags if t in NON_FICTION_TAGS)
-        subj_str = " | ".join(w.subjects)
-        has_fic_s = bool(fic_subj_re.search(subj_str))
-        has_nf_s = bool(nf_subj_re.search(subj_str))
 
-        if nf_title_re.search(w.title) and fic_score == 0:
-            hard_labels[idx] = 1
-        elif nf_score >= 2 and fic_score == 0 and not has_fic_s:
-            hard_labels[idx] = 1
-        elif fic_score >= 2 and nf_score == 0 and not has_nf_s:
+    for idx, w in enumerate(works):
+        wd_genres = [g.lower() for g in w.wd_genres]
+        wd_is_nf = False
+        wd_is_f = False
+        for g in wd_genres:
+            if any(k in g for k in wd_nf_kw):
+                wd_is_nf = True
+            elif any(k in g for k in wd_fic_kw):
+                wd_is_f = True
+
+        fic_subj_cnt = 0
+        nf_subj_cnt = 0
+        strong_nf_subj_cnt = 0
+        for raw_s in w.subjects:
+            if explicit_nf_subj_re.search(raw_s):
+                nf_subj_cnt += 1
+                strong_nf_subj_cnt += 1
+            else:
+                if explicit_fic_subj_re.search(raw_s):
+                    fic_subj_cnt += 1
+                if strong_nf_subj_re.search(raw_s):
+                    strong_nf_subj_cnt += 1
+
+        s_fic_tags = sum(1 for t in w.tags if t in strong_fic_tags)
+        s_nf_tags = sum(1 for t in w.tags if t in strong_nf_tags)
+        has_nf_title = bool(nf_title_re.search(w.title))
+
+        doc = (
+            f"{w.title} "
+            + " ".join(w.subjects[:25])
+            + " "
+            + " ".join(f"wdg_{normalize_key(g).replace(' ', '_')}" for g in wd_genres)
+        )
+        all_texts.append(doc)
+
+        # 1. Explicit subject or Wikidata genre anchors
+        if wd_is_f and not wd_is_nf and nf_subj_cnt == 0 and not has_nf_title:
             hard_labels[idx] = 0
-        elif "memoir" in w.tags or "biography" in w.tags or "popular-science" in w.tags or "economics" in w.tags or "self-help" in w.tags:
-            if fic_score == 0:
+        elif wd_is_nf and not wd_is_f and fic_subj_cnt == 0 and s_fic_tags == 0:
+            hard_labels[idx] = 1
+        elif fic_subj_cnt >= 1 and nf_subj_cnt == 0 and not (wd_is_nf and not wd_is_f) and not has_nf_title:
+            hard_labels[idx] = 0
+        elif nf_subj_cnt >= 1 and fic_subj_cnt == 0 and not wd_is_f:
+            hard_labels[idx] = 1
+        elif nf_subj_cnt >= 1 and fic_subj_cnt >= 1:
+            ratio = nf_subj_cnt / (nf_subj_cnt + fic_subj_cnt)
+            if ratio >= 0.65 and not wd_is_f:
                 hard_labels[idx] = 1
-        elif "fantasy" in w.tags or "science-fiction" in w.tags or "horror" in w.tags or "mystery" in w.tags or "thriller" in w.tags or "romance" in w.tags or "historical-fiction" in w.tags or "literary-fiction" in w.tags:
-            if nf_score == 0:
+            elif ratio <= 0.35 and not wd_is_nf:
                 hard_labels[idx] = 0
+        elif has_nf_title and fic_subj_cnt == 0 and s_fic_tags == 0 and not wd_is_f:
+            hard_labels[idx] = 1
+        elif s_fic_tags >= 1 and nf_subj_cnt == 0 and strong_nf_subj_cnt == 0 and not wd_is_nf:
+            hard_labels[idx] = 0
+        elif fic_subj_cnt == 0 and s_fic_tags == 0 and (s_nf_tags >= 2 or strong_nf_subj_cnt >= 2) and not wd_is_f:
+            hard_labels[idx] = 1
 
         if idx in hard_labels:
-            texts_anchor.append(doc)
             y_anchor.append(hard_labels[idx])
 
     if len(set(y_anchor)) == 2 and len(y_anchor) >= 200:
-        vec = TfidfVectorizer(max_features=8000, ngram_range=(1, 2), min_df=2, sublinear_tf=True)
+        vec = TfidfVectorizer(max_features=12000, ngram_range=(1, 2), min_df=2, max_df=0.45, sublinear_tf=True)
         X_all = vec.fit_transform(all_texts)
         anchor_indices = [i for i in range(len(works)) if i in hard_labels]
-        clf = LogisticRegression(C=1.5, max_iter=300, class_weight="balanced")
+        clf = LogisticRegression(C=1.5, max_iter=400, class_weight="balanced")
         clf.fit(X_all[anchor_indices], y_anchor)
         probs = clf.predict_proba(X_all)[:, 1]
         for idx, w in enumerate(works):
             if idx in hard_labels:
                 w.is_non_fiction = bool(hard_labels[idx] == 1)
             else:
-                w.is_non_fiction = bool(probs[idx] >= 0.54)
+                w.is_non_fiction = bool(probs[idx] >= 0.62)
     else:
         for idx, w in enumerate(works):
             w.is_non_fiction = bool(hard_labels.get(idx, 0) == 1)
@@ -1160,12 +1413,12 @@ def write_fcfg_v2(
         buf.extend(struct.pack(">B", len(b)))
         buf.extend(b)
 
-    # Header
+    # Header (version 3 adds trailing CC0 multilingual title-alias CSR table)
     buf.extend(b"FCFG")
     buf.extend(
         struct.pack(
             ">BHB BHI".replace(" ", ""),
-            2,
+            3,
             n,
             len(tag_vocab),
             len(country_vocab),
@@ -1231,6 +1484,15 @@ def write_fcfg_v2(
             w_u16 = max(1, min(65535, int(round(weight * 65535.0))))
             buf.extend(struct.pack(">HH", j, w_u16))
 
+    # Version 3: CSR compact multilingual title aliases (zero-allocation offline cross-language matching)
+    total_aliases = sum(len(w.aliases[:255]) for w in works)
+    buf.extend(struct.pack(">I", total_aliases))
+    for w in works:
+        als = w.aliases[:255]
+        buf.extend(struct.pack(">B", len(als)))
+        for a in als:
+            pack_str_u8(a)
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "wb") as raw_f:
         with gzip.GzipFile(filename="", mode="wb", fileobj=raw_f, mtime=0, compresslevel=9) as gz:
@@ -1241,7 +1503,8 @@ def write_fcfg_v2(
     print(
         f"[stage 7] Wrote {output_path}: {len(gz_bytes):,} B gz / {len(buf):,} B raw "
         f"({n:,} books, {len(author_vocab):,} authors, {len(tag_vocab)} tags, "
-        f"{len(country_vocab)} countries, {len(series_vocab):,} series, {total_edges:,} edges, sha256={sha}...)"
+        f"{len(country_vocab)} countries, {len(series_vocab):,} series, {total_edges:,} edges, "
+        f"{total_aliases:,} multilingual aliases, sha256={sha}...)"
     )
 
 
@@ -1309,6 +1572,7 @@ def main() -> None:
         works_by_wk[wk] = WorkRecord(
             work_key=wk,
             title=title,
+            ol_title=title,
             author=author,
             isbn=m.get("isbn", ""),
             first_publish_year=int(m.get("first_publish_year", 0)),
@@ -1323,7 +1587,7 @@ def main() -> None:
 
     print(f"  Deduplicated clean works: {len(works_by_wk):,}")
 
-    # Stage 3: Wikidata enrichment + PrestigeAuthorWork propagation
+    # Stage 3: Wikidata enrichment + English title rescue + PrestigeAuthorWork propagation
     wd_data, prestige_authors = query_wikidata_enrichment(works_by_wk, args.cache_dir, session)
     by_ol = wd_data.get("by_ol", {})
     by_ta = wd_data.get("by_title_author", {})
@@ -1333,6 +1597,7 @@ def main() -> None:
     works_list.sort(key=lambda w: w.work_key)
 
     wd_matched = 0
+    rescued_titles = 0
     for w in works_list:
         info = by_ol.get(w.work_key)
         if not info:
@@ -1340,18 +1605,47 @@ def main() -> None:
             info = by_ta.get(ta_k)
         if info:
             wd_matched += 1
+            wd_en = str(info.get("en_label", "")).strip()
+            if wd_en and not re.match(r"^Q\d+$", wd_en):
+                ol_latin = sum(1 for c in w.title if ord(c) < 0x0250) / max(len(w.title), 1)
+                clean_wd = len(wd_en) <= 90 and " / " not in wd_en and not re.search(r"\((?:novel|book|film|play)\)$", wd_en, re.I)
+                if ol_latin < 0.7 or (clean_wd and normalize_key(wd_en) != normalize_key(w.title)):
+                    w.title = wd_en
+                    rescued_titles += 1
             w.series = str(info.get("series", "")).strip()
             w.series_pos = float(info.get("series_pos", 0.0) or 0.0)
             w.country = str(info.get("country", "")).strip()
             w.is_award_winner = bool(info.get("award", False))
             w.has_adaptation = bool(info.get("adapt", False))
+            w.wd_genres = [str(g).strip().lower() for g in (info.get("genres") or []) if str(g).strip()]
             w.enwiki_title = str(info.get("enwiki", "")).strip()
             w.itwiki_title = str(info.get("itwiki", "")).strip()
+
+            # Build normalized compact multilingual aliases from OL original title + Wikidata labels
+            primary_key = normalize_title_key_compact(w.title)
+            alias_set: list[str] = []
+            seen_a = {primary_key} if primary_key else set()
+            candidates = [w.ol_title] + list(info.get("multilingual_labels") or [])
+            for raw_lbl in candidates:
+                if not raw_lbl or len(raw_lbl) > 90 or re.match(r"^Q\d+$", raw_lbl):
+                    continue
+                k = normalize_title_key_compact(raw_lbl)
+                if len(k) >= 3 and k not in seen_a:
+                    seen_a.add(k)
+                    alias_set.append(k)
+                    if len(alias_set) >= 12:
+                        break
+            w.aliases = alias_set
         if normalize_key(w.author) in prestige_authors:
             w.is_prestige_author = True
             w.is_award_winner = True
 
-    print(f"  Wikidata matched: {wd_matched:,}/{len(works_list):,} ({100.0 * wd_matched / max(len(works_list), 1):.1f}%)")
+    total_aliases = sum(len(w.aliases) for w in works_list)
+    print(
+        f"  Wikidata matched: {wd_matched:,}/{len(works_list):,} "
+        f"({100.0 * wd_matched / max(len(works_list), 1):.1f}%), "
+        f"rescued English titles: {rescued_titles:,}, multilingual aliases: {total_aliases:,}"
+    )
 
     # Stage 4: Calibrated MacroGenre imputer + clean metadata flags
     print("[stage 4] Running calibrated MacroGenre imputer & metadata flags...")
@@ -1364,16 +1658,23 @@ def main() -> None:
     ch_cnt = sum(1 for w in works_list if w.is_childrens_or_mg)
     box_cnt = sum(1 for w in works_list if w.is_box_set_or_noise)
     ser_cnt = sum(1 for w in works_list if w.series)
-    print(f"  Flags: nf={nf_cnt:,}, children/mg={ch_cnt:,}, box/noise={box_cnt:,}, series={ser_cnt:,}")
+    print(f"  Flags: nf={nf_cnt:,} ({100.0 * nf_cnt / max(len(works_list), 1):.1f}%), children/mg={ch_cnt:,}, box/noise={box_cnt:,}, series={ser_cnt:,}")
 
-    # Sanity audit on canonical works from Blueprint
-    for check_title in ("dracula", "coraline", "dune", "the diary of a young girl", "the selfish gene", "the princess bride"):
+    # Sanity audit on canonical public-domain / Blueprint works
+    for check_title in (
+        "dracula",
+        "coraline",
+        "dune",
+        "the diary of a young girl",
+        "the selfish gene",
+        "the princess bride",
+    ):
         matches = [w for w in works_list if normalize_title_short(w.title) == check_title]
         for mw in matches[:2]:
             print(
                 f"  [audit] {mw.title} ({mw.author}): nf={mw.is_non_fiction}, ch={mw.is_childrens_or_mg}, "
                 f"box={mw.is_box_set_or_noise}, series={mw.series!r}#{mw.series_pos}, country={mw.country!r}, "
-                f"award={mw.is_award_winner}, adapt={mw.has_adaptation}, tags={mw.tags}"
+                f"award={mw.is_award_winner}, adapt={mw.has_adaptation}, wd_genres={mw.wd_genres[:4]}, tags={mw.tags}"
             )
 
     # Stage 5: 4-month En/It Wikipedia Clickstream
