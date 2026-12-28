@@ -17,6 +17,7 @@ import it.rfmariano.stet.domain.planner.ReadingPlanBuilder
 import it.rfmariano.stet.domain.preference.SignedPreferenceModel
 import it.rfmariano.stet.domain.text.LanguageDetector
 import it.rfmariano.stet.model.Book
+import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.ComparisonRecord
 import it.rfmariano.stet.model.DiscoveryFilter
 import it.rfmariano.stet.model.DiscoveryRecommendation
@@ -41,6 +42,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+enum class LiveRefreshOutcome {
+    UPDATED,
+    OFFLINE_ONLY,
+    FAILED,
+}
 
 data class DiscoverUiState(
     val isGraphLoading: Boolean = true,
@@ -219,9 +226,13 @@ class DiscoverViewModel(
         _selectedFilter.value = filter
     }
 
-    fun refreshLiveDiscovery() {
+    fun refreshLiveDiscovery(onResult: (LiveRefreshOutcome) -> Unit = {}) {
         val bundle = sharedBundle.value ?: return
         if (_isRefreshingLive.value) return
+        if (repository.snapshot.value.settings.searchSource == BookSourcePreference.NONE) {
+            onResult(LiveRefreshOutcome.OFFLINE_ONLY)
+            return
+        }
         viewModelScope.launch {
             _isRefreshingLive.value = true
             try {
@@ -238,6 +249,9 @@ class DiscoverViewModel(
                 )
                 if (refreshed.isNotEmpty()) {
                     repository.updateCachedDiscovery(refreshed)
+                    onResult(LiveRefreshOutcome.UPDATED)
+                } else {
+                    onResult(LiveRefreshOutcome.FAILED)
                 }
             } finally {
                 _isRefreshingLive.value = false
@@ -273,6 +287,10 @@ class DiscoverViewModel(
     }
 
     fun resolvePreviewUrl(rec: DiscoveryRecommendation, onResolved: (String?) -> Unit) {
+        if (!previewResolver.isNetworkAllowed()) {
+            onResolved(null)
+            return
+        }
         if (rec.playBooksPreviewUrl.isNotBlank()) {
             onResolved(rec.playBooksPreviewUrl)
             return

@@ -59,7 +59,7 @@ object ReadingPlanBuilder {
                 val seriesPos = node?.seriesPosition ?: 0.0
                 if (config.enforceSeriesOrder && !seriesGuard.isAllowed(series, seriesPos)) continue
 
-                val key = "${BookTextMatcher.normalizeTitleKey(b.title)}|${BookTextMatcher.authorSurname(b.author)}"
+                val key = "${BookTextMatcher.normalizeDistinctTitleKey(b.title)}|${BookTextMatcher.authorSurname(b.author)}"
                 if (!seenKeys.add(key)) continue
 
                 val tags = LinkedHashSet<String>()
@@ -116,7 +116,7 @@ object ReadingPlanBuilder {
 
             for (rec in allGraphPicks) {
                 if (config.enforceSeriesOrder && !seriesGuard.isAllowed(rec.series, rec.seriesPosition)) continue
-                val key = "${BookTextMatcher.normalizeTitleKey(rec.title)}|${BookTextMatcher.authorSurname(rec.author)}"
+                val key = "${BookTextMatcher.normalizeDistinctTitleKey(rec.title)}|${BookTextMatcher.authorSurname(rec.author)}"
                 if (!seenKeys.add(key)) continue
                 rawPool.add(
                     ReadingPlanItem(

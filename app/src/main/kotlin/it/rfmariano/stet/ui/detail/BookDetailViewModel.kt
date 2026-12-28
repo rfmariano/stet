@@ -69,6 +69,10 @@ class BookDetailViewModel(
     }
 
     fun resolvePlayBooksPreview(book: Book, onResolved: (String?) -> Unit) {
+        if (!previewResolver.isNetworkAllowed()) {
+            onResolved(null)
+            return
+        }
         if (book.playBooksPreviewUrl.isNotBlank()) {
             onResolved(book.playBooksPreviewUrl)
             return
@@ -80,7 +84,7 @@ class BookDetailViewModel(
                 isbn = book.isbn,
                 language = book.language,
             )
-            if (!url.isNullOrBlank()) {
+            if (!url.isNullOrBlank() && PlayBooksPreviewResolver.isExactPreviewUrl(url)) {
                 repository.updateBook(book.id) { it.copy(playBooksPreviewUrl = url) }
             }
             onResolved(url)

@@ -13,7 +13,9 @@ import it.rfmariano.stet.data.source.GoogleBooksClient
 import it.rfmariano.stet.data.source.HttpJsonClient
 import it.rfmariano.stet.data.source.OpenLibraryClient
 import it.rfmariano.stet.data.source.PlayBooksPreviewResolver
+import it.rfmariano.stet.model.BookSourcePreference
 import java.io.File
+import java.io.IOException
 import okhttp3.OkHttpClient
 
 /**
@@ -30,11 +32,22 @@ class StetApp : Application(), ImageLoaderFactory {
         container = StetContainer(this)
     }
 
-    override fun newImageLoader(): ImageLoader =
-        ImageLoader.Builder(this)
-            .okHttpClient(container.okHttpClient)
+    override fun newImageLoader(): ImageLoader {
+        val coverHttpClient = container.okHttpClient.newBuilder()
+            .addInterceptor { chain ->
+                val isLoaded = container.repository.isLoaded.value
+                val coverSource = container.repository.snapshot.value.settings.coverSource
+                if (!isLoaded || coverSource == BookSourcePreference.NONE) {
+                    throw IOException("Remote cover loading disabled in offline-only mode")
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
+        return ImageLoader.Builder(this)
+            .okHttpClient(coverHttpClient)
             .crossfade(true)
             .build()
+    }
 }
 
 class StetContainer(app: Application) {
@@ -56,6 +69,7 @@ class StetContainer(app: Application) {
     val previewResolver: PlayBooksPreviewResolver = PlayBooksPreviewResolver(
         http = httpJsonClient,
         apiKeyProvider = { repository.snapshot.value.settings.googleBooksApiKey },
+        allowNetworkProvider = { repository.snapshot.value.settings.searchSource != BookSourcePreference.NONE },
     )
     val discoverySource: BookDiscoverySource = CompositeBookDiscoverySource(
         openLibrary = openLibraryClient,

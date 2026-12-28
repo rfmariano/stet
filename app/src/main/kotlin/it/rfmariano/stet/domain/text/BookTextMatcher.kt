@@ -17,7 +17,15 @@ object BookTextMatcher {
     private val MULTI_SPACE_RE = Regex("\\s+")
     // Split on `:`, `(`, `[`, em/en-dash, OR Italian period-separated subtitles (`". "` after >= 4 non-dot chars so "Mr.", "Mrs.", "Dr.", "22.11.63", "... Trotzdem" stay intact).
     private val SUBTITLE_SPLIT_RE = Regex("(?:\\s*[:(\\[—–]\\s*|(?<=[^\\s.]{4})\\.\\s+).*$")
+    // Delimiters that introduce a real subtitle (excluding parenthetical/bracket edition or series tags).
+    private val REAL_SUBTITLE_DELIMITER_RE = Regex("(?:\\s*[:—–]\\s*|(?<=[^\\s.]{4})\\.\\s+)")
+    private val TRAILING_PARENS_BRACKETS_RE = Regex("\\s*[(\\[][^)\\]]*[)\\]]")
     private val LEADING_ARTICLE_RE = Regex("^(?:the|a|an|il|lo|la|i|gli|le|un|uno|una|el|los|las|der|die|das|les)\\s+")
+    private val GENERIC_SUBTITLES = setOf(
+        "novel", "memoir", "biography", "autobiography", "stories", "short stories",
+        "poems", "poetry", "essays", "play", "plays", "romanzo", "novela", "racconti",
+        "cuentos", "thriller", "mystery", "fable", "trilogy", "chronicle", "chronicles",
+    )
     private val COMBINING_MARKS_RE = Regex("\\p{Mn}+")
     private val HTML_TAG_RE = Regex("<[^>]+>")
     private val PAREN_SERIES_RE = Regex("\\s*\\([^)]*(?:#\\d+|book\\s+\\d+|vol\\.?\\s+\\d+|trilogy|series|saga|chronicles)[^)]*\\)", RegexOption.IGNORE_CASE)
@@ -88,6 +96,60 @@ object BookTextMatcher {
         val cleaned = normalizeSpaceLower(base)
         val stripped = LEADING_ARTICLE_RE.replaceFirst(cleaned, "")
         return stripped.replace(" ", "")
+    }
+
+    /**
+     * Extracts normalized non-generic subtitle after `:`, `—`, `–`, or European `. ` separator,
+     * ignoring parenthetical/bracket series or edition notes.
+     */
+    fun extractSubtitle(title: String): String {
+        if (title.isBlank()) return ""
+        val withoutSeries = PAREN_SERIES_RE.replace(title, "")
+        val withoutEdition = EDITION_SUFFIX_RE.replace(withoutSeries, "")
+        val withoutParens = TRAILING_PARENS_BRACKETS_RE.replace(withoutEdition, "").trim()
+        val delim = REAL_SUBTITLE_DELIMITER_RE.find(withoutParens) ?: return ""
+        val rawSub = withoutParens.substring(delim.range.last + 1).trim()
+        if (rawSub.isEmpty()) return ""
+        val norm = normalizeSpaceLower(rawSub)
+        val stripped = LEADING_ARTICLE_RE.replaceFirst(norm, "").trim()
+        if (stripped.isEmpty() || stripped in GENERIC_SUBTITLES) return ""
+        return stripped
+    }
+
+    /**
+     * Returns true when BOTH titles have non-generic subtitles that denote different works
+     * (e.g. "Star Wars: Thrawn" vs "Star Wars: Heir to the Empire").
+     */
+    fun hasConflictingSubtitles(titleA: String, titleB: String): Boolean {
+        val subA = extractSubtitle(titleA)
+        val subB = extractSubtitle(titleB)
+        if (subA.isEmpty() || subB.isEmpty()) return false
+        val subKeyA = subA.replace(" ", "")
+        val subKeyB = subB.replace(" ", "")
+        if (subKeyA == subKeyB) return false
+        if (subKeyA.length >= 6 && subKeyB.length >= 6 && isCloseTitleSpell(subKeyA, subKeyB)) {
+            return false
+        }
+        val wordsA = contentWords(subA)
+        val wordsB = contentWords(subB)
+        if (wordsA.size >= 2 && wordsB.size >= 2) {
+            val inter = wordsA.count { it in wordsB }
+            val union = wordsA.size + wordsB.size - inter
+            if (union > 0 && inter.toDouble() / union >= 0.85) return false
+            if (isCognateTitleMatch(wordsA, wordsB)) return false
+        }
+        return true
+    }
+
+    /**
+     * Compact title key that retains non-generic subtitles (e.g. `"starwars:thrawn"`)
+     * so distinct entries sharing a series prefix do not collide in maps or caches.
+     */
+    fun normalizeDistinctTitleKey(title: String): String {
+        val base = normalizeTitleKey(title)
+        if (base.isEmpty()) return ""
+        val sub = extractSubtitle(title).replace(" ", "")
+        return if (sub.isEmpty()) base else "$base:$sub"
     }
 
     /**
@@ -204,6 +266,7 @@ object BookTextMatcher {
         val keyA = normalizeTitleKey(titleA)
         val keyB = normalizeTitleKey(titleB)
         if (keyA.isEmpty() || keyB.isEmpty()) return false
+        if (hasConflictingSubtitles(titleA, titleB)) return false
         if (keyA == keyB) return true
 
         // Exact token-level match when one has a subtitle and the other doesn't
@@ -235,8 +298,26 @@ object BookTextMatcher {
 
     internal fun isCloseTitleSpell(a: String, b: String): Boolean {
         if (a == b) return true
+        if (extractDigits(a) != extractDigits(b)) return false
         if (kotlin.math.abs(a.length - b.length) > 4) return false
         return levenshteinSimilarity(a, b) >= 0.84
+    }
+
+    private fun extractDigits(s: String): String {
+        var hasDigit = false
+        for (i in 0 until s.length) {
+            if (s[i] in '0'..'9') {
+                hasDigit = true
+                break
+            }
+        }
+        if (!hasDigit) return ""
+        val sb = StringBuilder(4)
+        for (i in 0 until s.length) {
+            val c = s[i]
+            if (c in '0'..'9') sb.append(c)
+        }
+        return sb.toString()
     }
 
     internal fun isCognateTitleMatch(wordsA: Set<String>, wordsB: Set<String>): Boolean {

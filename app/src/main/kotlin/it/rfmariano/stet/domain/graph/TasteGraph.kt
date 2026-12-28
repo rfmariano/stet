@@ -189,6 +189,7 @@ class TasteGraph private constructor(
                     val node = nodes[idx]
                     if (!BookTextMatcher.isSameAuthor(author, node.author)) continue
                     val nodeTitleKey = BookTextMatcher.normalizeTitleKey(node.title)
+                    if (BookTextMatcher.hasConflictingSubtitles(title, node.title)) continue
                     if (nodeTitleKey == targetTitleKey || hasAliasKey(idx, targetTitleKey)) {
                         return idx
                     }
@@ -204,7 +205,9 @@ class TasteGraph private constructor(
             val candidates = byTitleLazy[targetTitleKey]
             if (candidates != null && candidates.size == 1) {
                 val candidate = nodes[candidates[0]]
-                if (author.isBlank() || BookTextMatcher.isSameAuthor(author, candidate.author)) {
+                if (!BookTextMatcher.hasConflictingSubtitles(title, candidate.title) &&
+                    (author.isBlank() || BookTextMatcher.isSameAuthor(author, candidate.author))
+                ) {
                     return candidates[0]
                 }
             }

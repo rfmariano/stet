@@ -3,6 +3,7 @@ package it.rfmariano.stet.ui
 import it.rfmariano.stet.data.BookRepository
 import it.rfmariano.stet.data.InMemoryLibraryStorage
 import it.rfmariano.stet.data.source.BookDiscoverySource
+import it.rfmariano.stet.data.source.BookSearchOutcome
 import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.ComparisonOutcome
@@ -11,6 +12,7 @@ import it.rfmariano.stet.model.ReadingStatus
 import it.rfmariano.stet.model.ShelfSort
 import it.rfmariano.stet.ui.duel.DuelMode
 import it.rfmariano.stet.ui.duel.DuelViewModel
+import it.rfmariano.stet.ui.shelf.OnlineSearchStatus
 import it.rfmariano.stet.ui.shelf.ShelfViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -126,5 +128,38 @@ class ViewModelsTest {
         val restored = vm.uiState.first { it.mode == DuelMode.QUICK_PLACE && it.quickPlaceState?.step == 1 }
         assertEquals("3", restored.quickPlaceState?.targetBookId)
         assertEquals(0, repo.snapshot.value.comparisons.size)
+    }
+
+    @Test
+    fun shelfViewModel_onlineSearchStatusReportsOfflineFailedAndEmpty() = runTest(testDispatcher) {
+        var nextOutcome: BookSearchOutcome = BookSearchOutcome.OfflineDisabled
+        val controllableSource = object : BookDiscoverySource {
+            override suspend fun searchBooks(query: String, limit: Int, language: String) = emptyList<BookSearchResult>()
+            override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String) = nextOutcome
+            override suspend fun searchBySubject(subject: String, limit: Int, language: String) = emptyList<BookSearchResult>()
+            override suspend fun findCoverUrl(title: String, author: String, isbn: String) = null
+        }
+        val repo = BookRepository(InMemoryLibraryStorage(LibrarySnapshot()), testDispatcher, backgroundScope)
+        val vm = ShelfViewModel(repo, controllableSource, testDispatcher)
+
+        vm.searchOnlineBooks("Dune")
+        assertEquals(OnlineSearchStatus.OFFLINE_ONLY, vm.onlineSearchStatus.value)
+
+        nextOutcome = BookSearchOutcome.Failed
+        vm.searchOnlineBooks("Dune")
+        assertEquals(OnlineSearchStatus.FAILED, vm.onlineSearchStatus.value)
+
+        nextOutcome = BookSearchOutcome.Success(emptyList())
+        vm.searchOnlineBooks("Dune")
+        assertEquals(OnlineSearchStatus.NO_RESULTS, vm.onlineSearchStatus.value)
+
+        nextOutcome = BookSearchOutcome.Success(listOf(BookSearchResult("Dune", "Frank Herbert")))
+        vm.searchOnlineBooks("Dune")
+        assertEquals(OnlineSearchStatus.RESULTS, vm.onlineSearchStatus.value)
+        assertEquals(1, vm.onlineSearchResults.value.size)
+
+        vm.clearOnlineSearch()
+        assertEquals(OnlineSearchStatus.IDLE, vm.onlineSearchStatus.value)
+        assertEquals(0, vm.onlineSearchResults.value.size)
     }
 }

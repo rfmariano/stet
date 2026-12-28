@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import it.rfmariano.stet.data.BookRepository
 import it.rfmariano.stet.data.source.BookDiscoverySource
+import it.rfmariano.stet.data.source.BookSearchOutcome
 import it.rfmariano.stet.domain.ranking.EditorialTier
 import it.rfmariano.stet.domain.ranking.PairwiseRankingEngine
 import it.rfmariano.stet.domain.text.BookTextMatcher
@@ -25,6 +26,15 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+enum class OnlineSearchStatus {
+    IDLE,
+    SEARCHING,
+    RESULTS,
+    NO_RESULTS,
+    OFFLINE_ONLY,
+    FAILED,
+}
 
 data class RankedShelfItem(
     val book: Book,
@@ -62,6 +72,9 @@ class ShelfViewModel(
 
     private val _isSearchingOnline = MutableStateFlow(false)
     val isSearchingOnline: StateFlow<Boolean> = _isSearchingOnline.asStateFlow()
+
+    private val _onlineSearchStatus = MutableStateFlow(OnlineSearchStatus.IDLE)
+    val onlineSearchStatus: StateFlow<OnlineSearchStatus> = _onlineSearchStatus.asStateFlow()
 
     val uiState: StateFlow<ShelfUiState> = combine(
         repository.isLoaded,
@@ -168,12 +181,31 @@ class ShelfViewModel(
         val trimmed = query.trim()
         if (trimmed.length < 2) {
             _onlineSearchResults.value = emptyList()
+            _onlineSearchStatus.value = OnlineSearchStatus.IDLE
             return
         }
         viewModelScope.launch {
             _isSearchingOnline.value = true
+            _onlineSearchStatus.value = OnlineSearchStatus.SEARCHING
             try {
-                _onlineSearchResults.value = discoverySource.searchBooks(trimmed, limit = 10)
+                when (val outcome = discoverySource.searchBooksWithStatus(trimmed, limit = 10)) {
+                    is BookSearchOutcome.Success -> {
+                        _onlineSearchResults.value = outcome.results
+                        _onlineSearchStatus.value = if (outcome.results.isEmpty()) {
+                            OnlineSearchStatus.NO_RESULTS
+                        } else {
+                            OnlineSearchStatus.RESULTS
+                        }
+                    }
+                    BookSearchOutcome.OfflineDisabled -> {
+                        _onlineSearchResults.value = emptyList()
+                        _onlineSearchStatus.value = OnlineSearchStatus.OFFLINE_ONLY
+                    }
+                    BookSearchOutcome.Failed -> {
+                        _onlineSearchResults.value = emptyList()
+                        _onlineSearchStatus.value = OnlineSearchStatus.FAILED
+                    }
+                }
             } finally {
                 _isSearchingOnline.value = false
             }
@@ -182,6 +214,7 @@ class ShelfViewModel(
 
     fun clearOnlineSearch() {
         _onlineSearchResults.value = emptyList()
+        _onlineSearchStatus.value = OnlineSearchStatus.IDLE
     }
 
     fun addManualBook(

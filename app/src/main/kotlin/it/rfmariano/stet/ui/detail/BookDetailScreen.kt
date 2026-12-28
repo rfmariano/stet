@@ -66,7 +66,7 @@ fun BookDetailScreen(
     onDeleteBook: () -> Unit,
 ) {
     val book = uiState.book
-    var showDeleteDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,

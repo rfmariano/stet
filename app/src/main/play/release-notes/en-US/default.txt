@@ -1,2 +1,4 @@
-- Added JSON backup export and import in Settings so you can back up and restore your full shelf, pairwise duels, rankings, and preferences.
-- Fixed the Shelf screen so the Top 3 podium books are no longer duplicated in the ranked list below.
+- Added JSON backup export and import in Settings for your full library, duels, and preferences.
+- Improved multilingual book matching and prevented series titles with different subtitles from merging.
+- Fixed Duel Undo to revert only the last duel without losing later edits or settings.
+- Respected Offline-only mode for cover art, fixed fast typing in Shelf search, preserved Book Details and Settings on rotation, and added Preview fallback and search error messages.

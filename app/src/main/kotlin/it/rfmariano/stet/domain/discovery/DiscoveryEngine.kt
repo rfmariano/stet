@@ -227,13 +227,13 @@ object DiscoveryEngine {
             if (deduplicator.isOwnedOrDismissed(rec.title, rec.author, rec.isbn, rec.workKey, rec.cfNodeIndex)) {
                 continue
             }
-            val key = "${BookTextMatcher.normalizeTitleKey(rec.title)}|${BookTextMatcher.authorSurname(rec.author)}"
+            val key = "${BookTextMatcher.normalizeDistinctTitleKey(rec.title)}|${BookTextMatcher.authorSurname(rec.author)}"
             merged[key] = rec
         }
 
         for (live in liveResults) {
             if (deduplicator.isOwnedOrDismissed(live.title, live.author, live.isbn, live.workKey)) continue
-            val key = "${BookTextMatcher.normalizeTitleKey(live.title)}|${BookTextMatcher.authorSurname(live.author)}"
+            val key = "${BookTextMatcher.normalizeDistinctTitleKey(live.title)}|${BookTextMatcher.authorSurname(live.author)}"
             val existing = merged[key]
             if (existing != null) {
                 merged[key] = existing.copy(

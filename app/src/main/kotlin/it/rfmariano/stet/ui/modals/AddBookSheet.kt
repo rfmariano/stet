@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
@@ -37,12 +39,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import it.rfmariano.stet.R
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.ReadingStatus
 import it.rfmariano.stet.ui.components.SheetActionFooter
+import it.rfmariano.stet.ui.shelf.OnlineSearchStatus
 
 /**
  * Add Book modal sheet using `rememberSaveable` for all fields so device rotation preserves input.
@@ -52,6 +56,7 @@ import it.rfmariano.stet.ui.components.SheetActionFooter
 fun AddBookSheet(
     searchResults: List<BookSearchResult>,
     isSearching: Boolean,
+    searchStatus: OnlineSearchStatus = OnlineSearchStatus.IDLE,
     onSearchOnline: (String) -> Unit,
     onAddBook: (title: String, author: String, isbn: String, status: ReadingStatus, coverUrl: String, workKey: String, year: Int, tags: List<String>) -> Unit,
     onDismiss: () -> Unit,
@@ -90,6 +95,8 @@ fun AddBookSheet(
                 placeholder = { Text(stringResource(R.string.modal_add_search_hint)) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearchOnline(searchQuery) }),
                 trailingIcon = {
                     if (isSearching) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -101,6 +108,31 @@ fun AddBookSheet(
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            when (searchStatus) {
+                OnlineSearchStatus.OFFLINE_ONLY -> {
+                    Text(
+                        text = stringResource(R.string.modal_add_search_offline),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OnlineSearchStatus.FAILED -> {
+                    Text(
+                        text = stringResource(R.string.modal_add_search_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                OnlineSearchStatus.NO_RESULTS -> {
+                    Text(
+                        text = stringResource(R.string.modal_add_search_no_results),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                else -> Unit
+            }
 
             if (searchResults.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

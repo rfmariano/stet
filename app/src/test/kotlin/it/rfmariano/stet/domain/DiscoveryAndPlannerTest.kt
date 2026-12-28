@@ -97,6 +97,18 @@ class DiscoveryAndPlannerTest {
     }
 
     @Test
+    fun deduplicator_doesNotBlockDifferentSubtitleSeriesBookBySameAuthor() {
+        val heir = Book(id = "sw1", title = "Star Wars: Heir to the Empire", author = "Timothy Zahn", status = ReadingStatus.READ)
+        val dismissed = listOf(
+            DismissedRecommendation(titleKey = "Star Wars: Thrawn", authorSurname = "zahn"),
+        )
+        val dedup = LibraryDeduplicator(listOf(heir), dismissed)
+        assertTrue(dedup.isOwnedOrDismissed("Star Wars: Heir to the Empire", "Timothy Zahn"))
+        assertTrue(dedup.isOwnedOrDismissed("Star Wars: Thrawn", "Timothy Zahn"))
+        assertFalse(dedup.isOwnedOrDismissed("Star Wars: Dark Force Rising", "Timothy Zahn"))
+    }
+
+    @Test
     fun multilingualGraphAlias_deduplicatesLocalizedShelfBookWithoutHardcodedTables() {
         val graph = TasteGraph.fromSynthetic(
             nodes = listOf(

@@ -47,8 +47,32 @@ data class BackupRestoreSummary(
     val comparisonCount: Int,
 )
 
+data class BookRatingSnapshot(
+    val bookId: String,
+    val rating: Double,
+    val ratingDeviation: Double,
+    val comparisonCount: Int,
+    val wins: Int,
+    val losses: Int,
+    val ties: Int,
+) {
+    companion object {
+        fun from(book: Book): BookRatingSnapshot = BookRatingSnapshot(
+            bookId = book.id,
+            rating = book.rating,
+            ratingDeviation = book.ratingDeviation,
+            comparisonCount = book.comparisonCount,
+            wins = book.wins,
+            losses = book.losses,
+            ties = book.ties,
+        )
+    }
+}
+
 data class UndoEntry(
-    val previousSnapshot: LibrarySnapshot,
+    val comparisonId: String,
+    val previousBookA: BookRatingSnapshot,
+    val previousBookB: BookRatingSnapshot,
     val previousQuickPlace: QuickPlaceState? = null,
 )
 
@@ -285,8 +309,6 @@ class BookRepository(
             val bookA = current.books.firstOrNull { it.id == bookAId } ?: return@mutate current
             val bookB = current.books.firstOrNull { it.id == bookBId } ?: return@mutate current
 
-            pushUndo(UndoEntry(previousSnapshot = current, previousQuickPlace = previousQuickPlace))
-
             val result = PairwiseRankingEngine.recordDuel(bookA, bookB, outcome)
             val record = ComparisonRecord(
                 id = UUID.randomUUID().toString(),
@@ -294,6 +316,15 @@ class BookRepository(
                 bookBId = bookBId,
                 outcome = outcome,
                 timestampEpochMs = nowEpochMs,
+            )
+
+            pushUndo(
+                UndoEntry(
+                    comparisonId = record.id,
+                    previousBookA = BookRatingSnapshot.from(bookA),
+                    previousBookB = BookRatingSnapshot.from(bookB),
+                    previousQuickPlace = previousQuickPlace,
+                ),
             )
 
             val updatedBooks = current.books.map { book ->
@@ -324,8 +355,34 @@ class BookRepository(
         return mutex.withLock {
             val entry = undoStack.removeLastOrNull() ?: return@withLock null
             _canUndo.value = undoStack.isNotEmpty()
-            _snapshot.value = entry.previousSnapshot
-            writeChannel.trySend(entry.previousSnapshot)
+            val current = _snapshot.value
+            val restoredBooks = current.books.map { book ->
+                when (book.id) {
+                    entry.previousBookA.bookId -> book.copy(
+                        rating = entry.previousBookA.rating,
+                        ratingDeviation = entry.previousBookA.ratingDeviation,
+                        comparisonCount = entry.previousBookA.comparisonCount,
+                        wins = entry.previousBookA.wins,
+                        losses = entry.previousBookA.losses,
+                        ties = entry.previousBookA.ties,
+                    )
+                    entry.previousBookB.bookId -> book.copy(
+                        rating = entry.previousBookB.rating,
+                        ratingDeviation = entry.previousBookB.ratingDeviation,
+                        comparisonCount = entry.previousBookB.comparisonCount,
+                        wins = entry.previousBookB.wins,
+                        losses = entry.previousBookB.losses,
+                        ties = entry.previousBookB.ties,
+                    )
+                    else -> book
+                }
+            }
+            val next = current.copy(
+                books = restoredBooks,
+                comparisons = current.comparisons.filterNot { it.id == entry.comparisonId },
+            )
+            _snapshot.value = next
+            writeChannel.trySend(next)
             entry
         }
     }
@@ -403,7 +460,7 @@ class BookRepository(
     suspend fun dismissRecommendation(rec: DiscoveryRecommendation, nowEpochMs: Long = System.currentTimeMillis()) {
         mutate { current ->
             val dismissal = DismissedRecommendation(
-                titleKey = BookTextMatcher.normalizeTitleKey(rec.title),
+                titleKey = rec.title,
                 authorSurname = BookTextMatcher.authorSurname(rec.author),
                 cfNodeIndex = rec.cfNodeIndex,
                 timestampEpochMs = nowEpochMs,

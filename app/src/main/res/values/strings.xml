@@ -147,6 +147,9 @@
     <string name="modal_import_pick_file">Choose CSV file</string>
     <string name="modal_add_book_title">Add Book</string>
     <string name="modal_add_search_hint">Search online or type title…</string>
+    <string name="modal_add_search_offline">Online search is disabled (Offline only in Settings).</string>
+    <string name="modal_add_search_failed">Online search failed. Check your connection or try another source in Settings.</string>
+    <string name="modal_add_search_no_results">No matching books found online.</string>
     <string name="modal_add_title_label">Title</string>
     <string name="modal_add_author_label">Author</string>
     <string name="modal_add_isbn_label">ISBN (optional)</string>
@@ -168,4 +171,8 @@
     <string name="snack_covers_synced">Updated %1$d book covers</string>
     <string name="snack_key_valid">Google Books API key verified</string>
     <string name="snack_key_invalid">Google Books API key failed validation</string>
+    <string name="snack_preview_offline">Book preview is disabled in Offline only mode</string>
+    <string name="snack_preview_unavailable">Could not open book preview</string>
+    <string name="snack_live_refresh_offline">Live refresh is disabled in Offline only mode</string>
+    <string name="snack_live_refresh_failed">Could not refresh live recommendations</string>
 </resources>

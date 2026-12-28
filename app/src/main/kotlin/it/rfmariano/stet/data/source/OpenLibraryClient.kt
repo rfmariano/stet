@@ -21,15 +21,21 @@ class OpenLibraryClient(
     private val http: HttpJsonClient,
 ) : BookDiscoverySource {
 
-    override suspend fun searchBooks(query: String, limit: Int, language: String): List<BookSearchResult> {
+    override suspend fun searchBooks(query: String, limit: Int, language: String): List<BookSearchResult> =
+        when (val outcome = searchBooksWithStatus(query, limit, language)) {
+            is BookSearchOutcome.Success -> outcome.results
+            else -> emptyList()
+        }
+
+    override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String): BookSearchOutcome {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.isEmpty()) return BookSearchOutcome.Success(emptyList())
         val langParam = toOlLanguageCode(language)
         val langClause = if (langParam.isNotEmpty()) "&language=$langParam" else ""
         val url = "$BASE_URL/search.json?q=${HttpJsonClient.encodeQuery(trimmed)}" +
             "&fields=$SEARCH_FIELDS&limit=${limit.coerceIn(1, 25)}$langClause"
-        val root = http.getJsonObject(url) ?: return emptyList()
-        return parseSearchDocs(root)
+        val root = http.getJsonObject(url) ?: return BookSearchOutcome.Failed
+        return BookSearchOutcome.Success(parseSearchDocs(root))
     }
 
     override suspend fun searchBySubject(subject: String, limit: Int, language: String): List<BookSearchResult> {
