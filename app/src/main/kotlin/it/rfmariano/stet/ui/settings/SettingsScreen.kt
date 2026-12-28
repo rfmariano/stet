@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,10 +55,14 @@ import it.rfmariano.stet.ui.components.StetSectionCard
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    hasLibraryData: Boolean,
     isSyncingCovers: Boolean,
     isTestingKey: Boolean,
+    isTransferringBackup: Boolean,
     onBack: () -> Unit,
     onOpenImportSheet: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
     onSyncMissingCovers: () -> Unit,
     onSearchSourceChange: (BookSourcePreference) -> Unit,
     onCoverSourceChange: (BookSourcePreference) -> Unit,
@@ -69,6 +75,7 @@ fun SettingsScreen(
     onClearLibrary: () -> Unit,
 ) {
     var keyDraft by rememberSaveable(settings.googleBooksApiKey) { mutableStateOf(settings.googleBooksApiKey) }
+    var showRestoreConfirm by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -100,6 +107,32 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.settings_import_csv))
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onExportBackup,
+                    enabled = !isTransferringBackup,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (isTransferringBackup) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(stringResource(R.string.settings_export_backup))
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        if (hasLibraryData) {
+                            showRestoreConfirm = true
+                        } else {
+                            onImportBackup()
+                        }
+                    },
+                    enabled = !isTransferringBackup,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.settings_import_backup))
                 }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
@@ -244,6 +277,29 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showRestoreConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRestoreConfirm = false },
+            title = { Text(stringResource(R.string.settings_restore_confirm_title)) },
+            text = { Text(stringResource(R.string.settings_restore_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRestoreConfirm = false
+                        onImportBackup()
+                    },
+                ) {
+                    Text(stringResource(R.string.settings_restore_confirm_cta))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestoreConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 }
 

@@ -69,6 +69,41 @@ class ViewModelsTest {
     }
 
     @Test
+    fun shelfViewModel_podiumDoesNotDuplicateTop3InRankedList() = runTest(testDispatcher) {
+        val books = listOf(
+            Book("1", "Dune", "Frank Herbert", status = ReadingStatus.READ, rating = 1750.0),
+            Book("2", "Left Hand", "Ursula K. Le Guin", status = ReadingStatus.READ, rating = 1700.0),
+            Book("3", "Piranesi", "Susanna Clarke", status = ReadingStatus.READ, rating = 1650.0),
+            Book("4", "Hyperion", "Dan Simmons", status = ReadingStatus.READ, rating = 1600.0),
+            Book("5", "Solaris", "Stanislaw Lem", status = ReadingStatus.READ, rating = 1550.0),
+            Book("6", "Neuromancer", "William Gibson", status = ReadingStatus.TO_READ),
+        )
+        val repo = BookRepository(InMemoryLibraryStorage(LibrarySnapshot(books = books)), testDispatcher, backgroundScope)
+        val vm = ShelfViewModel(repo, noopSource, testDispatcher)
+
+        val rankedAll = vm.uiState.first { it.isLoaded && it.sort == ShelfSort.RANK }
+        assertEquals(listOf("Dune", "Left Hand", "Piranesi"), rankedAll.podiumBooks.map { it.book.title })
+        assertEquals(listOf("Hyperion", "Solaris", "Neuromancer"), rankedAll.filteredItems.map { it.book.title })
+
+        vm.setStatusFilter(ReadingStatus.READ)
+        val rankedRead = vm.uiState.first { it.selectedStatus == ReadingStatus.READ }
+        assertEquals(listOf("Dune", "Left Hand", "Piranesi"), rankedRead.podiumBooks.map { it.book.title })
+        assertEquals(listOf("Hyperion", "Solaris"), rankedRead.filteredItems.map { it.book.title })
+
+        vm.setStatusFilter(null)
+        vm.setSort(ShelfSort.TITLE)
+        val byTitle = vm.uiState.first { it.selectedStatus == null && it.sort == ShelfSort.TITLE }
+        assertEquals(emptyList<String>(), byTitle.podiumBooks.map { it.book.title })
+        assertEquals(6, byTitle.filteredItems.size)
+
+        vm.setSort(ShelfSort.RANK)
+        vm.setSearchQuery("Dune")
+        val searched = vm.uiState.first { it.sort == ShelfSort.RANK && it.searchQuery == "Dune" }
+        assertEquals(emptyList<String>(), searched.podiumBooks.map { it.book.title })
+        assertEquals(listOf("Dune"), searched.filteredItems.map { it.book.title })
+    }
+
+    @Test
     fun duelViewModel_quickPlaceUndoRestoresQuickPlaceState() = runTest(testDispatcher) {
         val books = listOf(
             Book("1", "Dune", "Frank Herbert", status = ReadingStatus.READ, rating = 1700.0),

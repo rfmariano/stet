@@ -1,10 +1,10 @@
 package it.rfmariano.stet.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import it.rfmariano.stet.R
 import it.rfmariano.stet.data.StarterShelfSeed
@@ -51,6 +51,9 @@ class StetUiTest {
         val podium = ranked.take(3).mapIndexed { i, b ->
             RankedShelfItem(b, i + 1, PairwiseRankingEngine.tierFor(b))
         }
+        val remaining = ranked.drop(3).mapIndexed { i, b ->
+            RankedShelfItem(b, i + 4, PairwiseRankingEngine.tierFor(b))
+        }
         composeRule.setContent {
             StetTheme {
                 ShelfScreen(
@@ -58,7 +61,7 @@ class StetUiTest {
                         isLoaded = true,
                         totalBookCount = books.size,
                         podiumBooks = podium,
-                        filteredItems = podium,
+                        filteredItems = remaining,
                     ),
                     onSearchQueryChange = {},
                     onStatusFilterChange = {},
@@ -72,7 +75,8 @@ class StetUiTest {
         }
         val podiumHeader = composeRule.activity.getString(R.string.shelf_top_podium)
         composeRule.onNodeWithText(podiumHeader).assertIsDisplayed()
-        composeRule.onAllNodesWithText("Dune").onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Dune").assertCountEquals(1)
+        composeRule.onNodeWithText(remaining.first().book.title).assertIsDisplayed()
     }
 
     @Test

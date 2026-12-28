@@ -99,8 +99,13 @@
     <string name="detail_elo">Punteggio %1$d</string>
 
     <string name="settings_title">Impostazioni</string>
-    <string name="settings_library_section">Libreria e importazione</string>
+    <string name="settings_library_section">Libreria e backup</string>
     <string name="settings_import_csv">Importa CSV StoryGraph</string>
+    <string name="settings_export_backup">Esporta backup (JSON)</string>
+    <string name="settings_import_backup">Importa backup (JSON)</string>
+    <string name="settings_restore_confirm_title">Ripristinare un backup?</string>
+    <string name="settings_restore_confirm_body">La libreria, i duelli e le impostazioni attuali verranno sostituiti dal file di backup selezionato.</string>
+    <string name="settings_restore_confirm_cta">Scegli file</string>
     <string name="settings_sync_covers">Sincronizza copertine mancanti</string>
     <string name="settings_sources_section">Fonti libri e copertine</string>
     <string name="settings_search_source">Fonte ricerca e localizzazione</string>
@@ -139,6 +144,10 @@
 
     <string name="snack_imported">Importati %1$d nuovi libri (%2$d aggiornati)</string>
     <string name="snack_import_failed">Impossibile leggere il file CSV selezionato</string>
+    <string name="snack_backup_exported">Backup esportato (%1$d libri, %2$d duelli)</string>
+    <string name="snack_backup_export_failed">Impossibile salvare il file di backup</string>
+    <string name="snack_backup_restored">Ripristinati %1$d libri e %2$d duelli</string>
+    <string name="snack_backup_restore_failed">Impossibile ripristinare il file di backup selezionato</string>
     <string name="snack_added_tbr">%1$s salvato in Da leggere</string>
     <string name="snack_book_added">Aggiunto %1$s</string>
     <string name="snack_book_deleted">Eliminato %1$s</string>

@@ -110,8 +110,13 @@
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
-    <string name="settings_library_section">Library &amp; Import</string>
+    <string name="settings_library_section">Library &amp; Backup</string>
     <string name="settings_import_csv">Import StoryGraph CSV</string>
+    <string name="settings_export_backup">Export backup (JSON)</string>
+    <string name="settings_import_backup">Import backup (JSON)</string>
+    <string name="settings_restore_confirm_title">Restore backup?</string>
+    <string name="settings_restore_confirm_body">This will replace your current shelf, duels, and settings with the selected backup file.</string>
+    <string name="settings_restore_confirm_cta">Choose file</string>
     <string name="settings_sync_covers">Sync missing covers</string>
     <string name="settings_sources_section">Book &amp; Cover Sources</string>
     <string name="settings_search_source">Search &amp; localization source</string>
@@ -153,6 +158,10 @@
     <!-- Snackbars -->
     <string name="snack_imported">Imported %1$d new books (%2$d updated)</string>
     <string name="snack_import_failed">Could not read the selected CSV file</string>
+    <string name="snack_backup_exported">Exported backup (%1$d books, %2$d duels)</string>
+    <string name="snack_backup_export_failed">Could not save backup file</string>
+    <string name="snack_backup_restored">Restored %1$d books and %2$d duels</string>
+    <string name="snack_backup_restore_failed">Could not restore the selected backup file</string>
     <string name="snack_added_tbr">Saved %1$s to To Read</string>
     <string name="snack_book_added">Added %1$s</string>
     <string name="snack_book_deleted">Deleted %1$s</string>

@@ -1,1 +1,2 @@
-Initial release of Stet: private on-device book ranking with pairwise duels, Quick Place, CC0 taste graph discovery, Reading Plan Builder, and StoryGraph CSV import.
+- Added JSON backup export and import in Settings so you can back up and restore your full shelf, pairwise duels, rankings, and preferences.
+- Fixed the Shelf screen so the Top 3 podium books are no longer duplicated in the ranked list below.

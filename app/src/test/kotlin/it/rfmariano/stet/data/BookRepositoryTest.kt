@@ -1,10 +1,15 @@
 package it.rfmariano.stet.data
 
+import it.rfmariano.stet.model.AppSettings
 import it.rfmariano.stet.model.Book
+import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.ComparisonOutcome
+import it.rfmariano.stet.model.ComparisonRecord
+import it.rfmariano.stet.model.DiscoveryRecommendation
 import it.rfmariano.stet.model.LibrarySnapshot
 import it.rfmariano.stet.model.QuickPlaceState
 import it.rfmariano.stet.model.ReadingStatus
+import it.rfmariano.stet.model.ThemeMode
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
@@ -13,7 +18,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -119,5 +126,76 @@ class BookRepositoryTest {
         assertEquals(qpState, undone?.previousQuickPlace)
         assertEquals(1500.0, repo.snapshot.value.books.first { it.id == "a" }.rating, 0.01)
         assertTrue(repo.snapshot.value.comparisons.isEmpty())
+    }
+
+    @Test
+    fun libraryBackupCodec_roundTripSanitizesAndRejectsInvalidJson() {
+        val bookA = Book(id = "a", title = "Dune", author = "Frank Herbert", status = ReadingStatus.READ, rating = 1710.0)
+        val bookB = Book(id = "b", title = "Piranesi", author = "Susanna Clarke", status = ReadingStatus.READ, rating = 1650.0)
+        val validComp = ComparisonRecord("c1", "a", "b", ComparisonOutcome.BOOK_A, 1234L)
+        val danglingComp = ComparisonRecord("c2", "a", "missing", ComparisonOutcome.BOOK_A, 1235L)
+        val snapshot = LibrarySnapshot(
+            version = 1,
+            books = listOf(bookA, bookB),
+            comparisons = listOf(validComp, danglingComp),
+            cachedDiscovery = listOf(
+                DiscoveryRecommendation(id = "r1", title = "Hyperion", author = "Dan Simmons"),
+            ),
+            settings = AppSettings(
+                themeMode = ThemeMode.DARK,
+                searchSource = BookSourcePreference.GOOGLE_BOOKS,
+                googleBooksApiKey = "test-key",
+            ),
+        )
+
+        val encoded = LibraryBackupCodec.encode(snapshot)
+        val decoded = LibraryBackupCodec.decode(encoded)
+
+        assertEquals(2, decoded.books.size)
+        assertEquals(listOf(validComp), decoded.comparisons)
+        assertTrue(decoded.cachedDiscovery.isEmpty())
+        assertEquals(ThemeMode.DARK, decoded.settings.themeMode)
+        assertEquals("test-key", decoded.settings.googleBooksApiKey)
+
+        assertThrows(IllegalArgumentException::class.java) { LibraryBackupCodec.decode("") }
+        assertThrows(IllegalArgumentException::class.java) { LibraryBackupCodec.decode("[]") }
+        assertThrows(IllegalArgumentException::class.java) { LibraryBackupCodec.decode("{}") }
+        assertThrows(IllegalArgumentException::class.java) { LibraryBackupCodec.decode("""{"unrelated":123}""") }
+    }
+
+    @Test
+    fun restoreSnapshot_replacesLibraryClearsUndoAndPersistsImmediately() = runTest {
+        val tempDir = Files.createTempDirectory("stet_restore_test").toFile()
+        try {
+            val file = File(tempDir, "library.json")
+            val dispatcher = UnconfinedTestDispatcher(testScheduler)
+            val storage = FileLibraryStorage(file, dispatcher)
+            val repo = BookRepository(storage, dispatcher, backgroundScope)
+
+            val initialA = Book(id = "a", title = "Old A", author = "Author A")
+            val initialB = Book(id = "b", title = "Old B", author = "Author B")
+            repo.addBook(initialA)
+            repo.addBook(initialB)
+            repo.recordDuel("a", "b", ComparisonOutcome.BOOK_A)
+            assertTrue(repo.canUndo.value)
+
+            val restoredBook = Book(id = "r1", title = "Restored Book", author = "Restored Author", rating = 1820.0)
+            val restoredSnapshot = LibrarySnapshot(
+                books = listOf(restoredBook),
+                settings = AppSettings(themeMode = ThemeMode.LIGHT, googleBooksApiKey = "abc"),
+            )
+
+            val summary = repo.restoreSnapshot(restoredSnapshot)
+            assertEquals(1, summary.bookCount)
+            assertEquals(0, summary.comparisonCount)
+            assertFalse(repo.canUndo.value)
+            assertEquals(listOf("Restored Book"), repo.snapshot.value.books.map { it.title })
+
+            val reloaded = storage.load()
+            assertEquals(listOf("Restored Book"), reloaded.books.map { it.title })
+            assertEquals("abc", reloaded.settings.googleBooksApiKey)
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }
