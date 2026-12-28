@@ -4,8 +4,10 @@ import android.content.ContentResolver
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import it.rfmariano.stet.data.BackupRestoreSummary
 import it.rfmariano.stet.data.BookRepository
 import it.rfmariano.stet.data.ImportMergeSummary
+import it.rfmariano.stet.data.LibraryBackupCodec
 import it.rfmariano.stet.data.StarterShelfSeed
 import it.rfmariano.stet.data.StoryGraphCsvParser
 import it.rfmariano.stet.data.source.BookDiscoverySource
@@ -50,11 +52,23 @@ class SettingsViewModel(
             initialValue = AppSettings(),
         )
 
+    val hasLibraryData: StateFlow<Boolean> = repository.snapshot
+        .map { it.books.isNotEmpty() || it.comparisons.isNotEmpty() }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = false,
+        )
+
     private val _isSyncingCovers = MutableStateFlow(false)
     val isSyncingCovers: StateFlow<Boolean> = _isSyncingCovers.asStateFlow()
 
     private val _isTestingKey = MutableStateFlow(false)
     val isTestingKey: StateFlow<Boolean> = _isTestingKey.asStateFlow()
+
+    private val _isTransferringBackup = MutableStateFlow(false)
+    val isTransferringBackup: StateFlow<Boolean> = _isTransferringBackup.asStateFlow()
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
@@ -134,6 +148,83 @@ class SettingsViewModel(
             }
             val summary = repository.importBooks(parsed)
             onSuccess(summary)
+        }
+    }
+
+    fun exportBackupToUri(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        onSuccess: (BackupRestoreSummary) -> Unit,
+        onError: () -> Unit,
+    ) {
+        if (_isTransferringBackup.value) return
+        viewModelScope.launch {
+            _isTransferringBackup.value = true
+            try {
+                val snapshot = repository.exportSnapshot()
+                val payload = withContext(Dispatchers.Default) {
+                    LibraryBackupCodec.encode(snapshot)
+                }
+                val written = withContext(ioDispatcher) {
+                    try {
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload.toByteArray(Charsets.UTF_8))
+                            out.flush()
+                            true
+                        } ?: false
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                if (written) {
+                    onSuccess(
+                        BackupRestoreSummary(
+                            bookCount = snapshot.books.size,
+                            comparisonCount = snapshot.comparisons.size,
+                        ),
+                    )
+                } else {
+                    onError()
+                }
+            } finally {
+                _isTransferringBackup.value = false
+            }
+        }
+    }
+
+    fun importBackupFromUri(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        onSuccess: (BackupRestoreSummary) -> Unit,
+        onError: () -> Unit,
+    ) {
+        if (_isTransferringBackup.value) return
+        viewModelScope.launch {
+            _isTransferringBackup.value = true
+            try {
+                val rawJson = withContext(ioDispatcher) {
+                    try {
+                        contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                if (rawJson.isNullOrBlank()) {
+                    onError()
+                    return@launch
+                }
+                val decoded = withContext(Dispatchers.Default) {
+                    runCatching { LibraryBackupCodec.decode(rawJson) }.getOrNull()
+                }
+                if (decoded == null) {
+                    onError()
+                    return@launch
+                }
+                val summary = repository.restoreSnapshot(decoded)
+                onSuccess(summary)
+            } finally {
+                _isTransferringBackup.value = false
+            }
         }
     }
 

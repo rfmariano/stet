@@ -77,13 +77,18 @@ class ShelfViewModel(
         val rankById = HashMap<String, Int>(rankedRead.size * 2)
         rankedRead.forEachIndexed { idx, b -> rankById[b.id] = idx + 1 }
 
-        val podium = if (query.isBlank() && (selectedStatus == null || selectedStatus == ReadingStatus.READ)) {
+        val podium = if (
+            sort == ShelfSort.RANK &&
+            query.isBlank() &&
+            (selectedStatus == null || selectedStatus == ReadingStatus.READ)
+        ) {
             rankedRead.take(3).mapIndexed { idx, b ->
                 RankedShelfItem(book = b, rank = idx + 1, tier = PairwiseRankingEngine.tierFor(b))
             }
         } else {
             emptyList()
         }
+        val podiumIds = podium.mapTo(HashSet(podium.size * 2)) { it.book.id }
 
         val counts = books.groupingBy { it.status }.eachCount()
         val lowerQuery = query.trim().lowercase()
@@ -118,14 +123,16 @@ class ShelfViewModel(
             ShelfSort.NEWEST_ADDED -> filtered.sortedByDescending { it.addedAtEpochMs }
         }
 
-        val items = sorted.map { b ->
-            val rank = rankById[b.id]
-            RankedShelfItem(
-                book = b,
-                rank = rank,
-                tier = if (b.status == ReadingStatus.READ) PairwiseRankingEngine.tierFor(b) else null,
-            )
-        }
+        val items = sorted
+            .filterNot { it.id in podiumIds }
+            .map { b ->
+                val rank = rankById[b.id]
+                RankedShelfItem(
+                    book = b,
+                    rank = rank,
+                    tier = if (b.status == ReadingStatus.READ) PairwiseRankingEngine.tierFor(b) else null,
+                )
+            }
 
         ShelfUiState(
             isLoaded = true,

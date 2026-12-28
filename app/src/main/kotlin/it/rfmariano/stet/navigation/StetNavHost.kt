@@ -64,6 +64,7 @@ import it.rfmariano.stet.ui.settings.SettingsScreen
 import it.rfmariano.stet.ui.settings.SettingsViewModel
 import it.rfmariano.stet.ui.shelf.ShelfScreen
 import it.rfmariano.stet.ui.shelf.ShelfViewModel
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 /**
@@ -139,6 +140,42 @@ fun StetNavHost(
         )
     }
 
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        settingsViewModel.exportBackupToUri(
+            contentResolver = context.contentResolver,
+            uri = uri,
+            onSuccess = { summary ->
+                showMessage(
+                    resources.getString(R.string.snack_backup_exported, summary.bookCount, summary.comparisonCount),
+                )
+            },
+            onError = {
+                showMessage(resources.getString(R.string.snack_backup_export_failed))
+            },
+        )
+    }
+
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        settingsViewModel.importBackupFromUri(
+            contentResolver = context.contentResolver,
+            uri = uri,
+            onSuccess = { summary ->
+                showMessage(
+                    resources.getString(R.string.snack_backup_restored, summary.bookCount, summary.comparisonCount),
+                )
+            },
+            onError = {
+                showMessage(resources.getString(R.string.snack_backup_restore_failed))
+            },
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         NavDisplay(
             backStack = backStack,
@@ -196,14 +233,24 @@ fun StetNavHost(
 
                 entry<StetNavKey.Settings> {
                     val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
+                    val hasLibraryData by settingsViewModel.hasLibraryData.collectAsStateWithLifecycle()
                     val isSyncingCovers by settingsViewModel.isSyncingCovers.collectAsStateWithLifecycle()
                     val isTestingKey by settingsViewModel.isTestingKey.collectAsStateWithLifecycle()
+                    val isTransferringBackup by settingsViewModel.isTransferringBackup.collectAsStateWithLifecycle()
                     SettingsScreen(
                         settings = settings,
+                        hasLibraryData = hasLibraryData,
                         isSyncingCovers = isSyncingCovers,
                         isTestingKey = isTestingKey,
+                        isTransferringBackup = isTransferringBackup,
                         onBack = { navigateBack() },
                         onOpenImportSheet = { showImportSheet = true },
+                        onExportBackup = {
+                            backupExportLauncher.launch("stet-backup-${LocalDate.now()}.json")
+                        },
+                        onImportBackup = {
+                            backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
                         onSyncMissingCovers = {
                             settingsViewModel.syncMissingCovers { count ->
                                 showMessage(resources.getString(R.string.snack_covers_synced, count))

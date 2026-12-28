@@ -139,7 +139,7 @@ fun ShelfScreen(
                         }
                     }
 
-                    if (uiState.filteredItems.isEmpty()) {
+                    if (uiState.filteredItems.isEmpty() && uiState.podiumBooks.isEmpty()) {
                         item(key = "no-matches") {
                             Text(
                                 text = stringResource(R.string.shelf_no_matches),
@@ -148,7 +148,7 @@ fun ShelfScreen(
                                 modifier = Modifier.padding(vertical = 32.dp),
                             )
                         }
-                    } else {
+                    } else if (uiState.filteredItems.isNotEmpty()) {
                         items(
                             items = uiState.filteredItems,
                             key = { it.book.id },

@@ -42,6 +42,11 @@ data class ImportMergeSummary(
     val skippedCount: Int,
 )
 
+data class BackupRestoreSummary(
+    val bookCount: Int,
+    val comparisonCount: Int,
+)
+
 data class UndoEntry(
     val previousSnapshot: LibrarySnapshot,
     val previousQuickPlace: QuickPlaceState? = null,
@@ -133,6 +138,7 @@ class BookRepository(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher),
 ) {
     private val mutex = Mutex()
+    private val writeMutex = Mutex()
     private val loadedDeferred = CompletableDeferred<Unit>()
     private val writeChannel = Channel<LibrarySnapshot>(Channel.CONFLATED)
 
@@ -158,7 +164,9 @@ class BookRepository(
         scope.launch {
             for (pending in writeChannel) {
                 try {
-                    storage.save(pending)
+                    writeMutex.withLock {
+                        storage.save(pending)
+                    }
                 } catch (_: Exception) {
                     // Storage failures should not kill the writer loop.
                 }
@@ -176,7 +184,9 @@ class BookRepository(
     suspend fun flush() {
         ensureLoaded()
         val current = mutex.withLock { _snapshot.value }
-        storage.save(current)
+        writeMutex.withLock {
+            storage.save(current)
+        }
     }
 
     suspend fun addBook(book: Book): Book {
@@ -417,6 +427,29 @@ class BookRepository(
             _canUndo.value = false
             demoSnapshot.copy(settings = current.settings.copy(demoModeEnabled = true))
         }
+    }
+
+    suspend fun exportSnapshot(): LibrarySnapshot {
+        ensureLoaded()
+        return mutex.withLock { _snapshot.value }
+    }
+
+    suspend fun restoreSnapshot(restored: LibrarySnapshot): BackupRestoreSummary {
+        ensureLoaded()
+        val persisted = mutex.withLock {
+            undoStack.clear()
+            _canUndo.value = false
+            _snapshot.value = restored
+            writeChannel.trySend(restored)
+            restored
+        }
+        writeMutex.withLock {
+            storage.save(persisted)
+        }
+        return BackupRestoreSummary(
+            bookCount = persisted.books.size,
+            comparisonCount = persisted.comparisons.size,
+        )
     }
 
     suspend fun clearLibraryKeepSettings() {
