@@ -139,4 +139,86 @@ class TasteGraphTest {
         assertEquals("Dune", graph.nodeAt(0).series)
         assertEquals(1.0, graph.nodeAt(0).seriesPosition, 0.01)
     }
+
+    @Test
+    fun textMatcher_handlesSubtitlesAdaptationsMultiAuthorsCognatesAndSequelGuard() {
+        // Period-separated European subtitles split cleanly, while abbreviations/dates/ellipses stay intact
+        assertEquals("sampletitle", BookTextMatcher.normalizeTitleKey("Sample Title. A Long Explanatory Subtitle"))
+        assertEquals("mrsdalloway", BookTextMatcher.normalizeTitleKey("Mrs. Dalloway"))
+        assertEquals("120499", BookTextMatcher.normalizeTitleKey("12.04.99"))
+        assertEquals("leadingdots", BookTextMatcher.normalizeTitleKey("... Leading Dots"))
+        assertEquals("samplework", BookTextMatcher.normalizeTitleKey("Sample Work adapted for Young Adults"))
+
+        // Multi-author strings and middle names
+        assertEquals(listOf("doe", "smith"), BookTextMatcher.authorSurnames("Jane Doe, John Smith"))
+        assertEquals(true, BookTextMatcher.isSameAuthor("Jane Doe, John Smith", "John Smith"))
+        assertEquals(true, BookTextMatcher.isSameAuthor("A. B. Example", "Alice B. Example"))
+        assertEquals(false, BookTextMatcher.isSameAuthor("Albert Camus", "Stephen King"))
+
+        // Algorithmic cognate matching across Romance/English titles without hardcoded aliases
+        assertEquals(true, BookTextMatcher.isSameWorkTitle("La divina commedia", "The Divine Comedy"))
+        assertEquals(true, BookTextMatcher.isSameWorkTitle("Le Comte de Monte-Cristo", "The Count of Monte Cristo"))
+
+        // Sequel titles must never collide
+        assertEquals(false, BookTextMatcher.isSameWorkTitle("Dune", "Dune Messiah"))
+        assertEquals(false, BookTextMatcher.isSameWorkTitle("Foundation", "Foundation and Empire"))
+    }
+
+    @Test
+    fun binaryV3Parser_roundTripsMultilingualAliasesAndMatchesLocalizedEditions() {
+        val baos = ByteArrayOutputStream()
+        GZIPOutputStream(baos).use { gz ->
+            val dos = DataOutputStream(gz)
+            fun writeStr16(s: String) {
+                val b = s.toByteArray(Charsets.UTF_8)
+                dos.writeShort(b.size)
+                dos.write(b)
+            }
+            fun writeStr8(s: String) {
+                val b = s.toByteArray(Charsets.UTF_8)
+                dos.writeByte(b.size)
+                dos.write(b)
+            }
+
+            dos.writeBytes("FCFG")
+            dos.writeByte(3) // version 3
+            dos.writeShort(1) // numBooks
+            dos.writeByte(1) // numTags
+            dos.writeByte(0) // numCountries
+            dos.writeShort(0) // numSeries
+            dos.writeInt(0) // numEdges
+
+            writeStr16("classics")
+            dos.writeShort(1)
+            writeStr16("Frances Hodgson Burnett")
+
+            writeStr16("The Secret Garden")
+            dos.writeShort(0)
+            writeStr8("9780064401883")
+            writeStr8("OL1W")
+            dos.writeShort(1911)
+            dos.writeShort(420)
+            dos.writeInt(5000)
+            dos.writeByte(255)
+            dos.writeShort(65535)
+            dos.writeByte(0)
+            dos.writeByte(0)
+            dos.writeByte(1)
+            dos.writeByte(0)
+
+            // 0 edges
+            dos.writeByte(0)
+
+            // v3 trailing alias CSR table
+            dos.writeInt(2)
+            dos.writeByte(2)
+            writeStr8("giardinosegreto")
+            writeStr8("jardinsecreto")
+        }
+
+        val graph = TasteGraph.loadFromStream(ByteArrayInputStream(baos.toByteArray()))
+        assertEquals(listOf("giardinosegreto", "jardinsecreto"), graph.aliasesOf(0))
+        assertEquals(0, graph.matchBook("Il giardino segreto", "Frances Hodgson Burnett"))
+        assertEquals(0, graph.matchBook("El jardín secreto", "F. H. Burnett"))
+    }
 }
