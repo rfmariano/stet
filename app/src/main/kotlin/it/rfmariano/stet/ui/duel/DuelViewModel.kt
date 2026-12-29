@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 enum class DuelMode {
     SWISS,
@@ -114,21 +115,25 @@ class DuelViewModel(
     }
 
     fun startQuickPlaceForBook(bookId: String) {
-        val books = repository.snapshot.value.books
-        val target = books.firstOrNull { it.id == bookId } ?: return
-        val qp = PairwiseRankingEngine.startQuickPlace(target, books)
-        _mode.value = DuelMode.QUICK_PLACE
-        _quickPlace.value = qp
+        viewModelScope.launch {
+            val books = repository.snapshot.value.books
+            val target = books.firstOrNull { it.id == bookId } ?: return@launch
+            val qp = withContext(computeDispatcher) {
+                PairwiseRankingEngine.startQuickPlace(target, books)
+            }
+            _mode.value = DuelMode.QUICK_PLACE
+            _quickPlace.value = qp
+        }
     }
 
     fun submitChoice(outcome: ComparisonOutcome, onQuickPlaceFinished: (String) -> Unit = {}) {
         viewModelScope.launch {
             actionMutex.withLock {
                 val snapshot = repository.snapshot.value
-                val byId = snapshot.books.associateBy { it.id }
                 val currentQp = _quickPlace.value
 
                 if (_mode.value == DuelMode.QUICK_PLACE && currentQp != null && !currentQp.isComplete) {
+                    val byId = withContext(computeDispatcher) { snapshot.books.associateBy { it.id } }
                     val a = byId[currentQp.targetBookId] ?: return@withLock
                     val b = currentQp.pivotBookId?.let { byId[it] } ?: return@withLock
                     val nextQp = PairwiseRankingEngine.advanceQuickPlace(currentQp, outcome)
@@ -152,11 +157,13 @@ class DuelViewModel(
                         _quickPlace.value = nextQp
                     }
                 } else {
-                    val pair = PairwiseRankingEngine.pickSwissPair(
-                        snapshot.books,
-                        snapshot.comparisons,
-                        _skippedPairs.value,
-                    ) ?: return@withLock
+                    val pair = withContext(computeDispatcher) {
+                        PairwiseRankingEngine.pickSwissPair(
+                            snapshot.books,
+                            snapshot.comparisons,
+                            _skippedPairs.value,
+                        )
+                    } ?: return@withLock
                     repository.recordDuel(bookAId = pair.first.id, bookBId = pair.second.id, outcome = outcome)
                 }
             }
@@ -164,22 +171,28 @@ class DuelViewModel(
     }
 
     fun skipCurrentPair() {
-        val snapshot = repository.snapshot.value
         if (_mode.value == DuelMode.QUICK_PLACE) {
             _quickPlace.value = null
             _mode.value = DuelMode.SWISS
             return
         }
-        val pair = PairwiseRankingEngine.pickSwissPair(
-            snapshot.books,
-            snapshot.comparisons,
-            _skippedPairs.value,
-        ) ?: return
-        val key = PairwiseRankingEngine.canonicalPair(pair.first.id, pair.second.id)
-        val updated = _skippedPairs.value + key
-        val readCount = snapshot.books.count { it.status == ReadingStatus.READ }
-        val maxPairs = (readCount * (readCount - 1)) / 2
-        _skippedPairs.value = if (updated.size >= maxPairs) emptySet() else updated
+        viewModelScope.launch {
+            val snapshot = repository.snapshot.value
+            val skipped = _skippedPairs.value
+            val updated = withContext(computeDispatcher) {
+                val pair = PairwiseRankingEngine.pickSwissPair(
+                    snapshot.books,
+                    snapshot.comparisons,
+                    skipped,
+                ) ?: return@withContext null
+                val key = PairwiseRankingEngine.canonicalPair(pair.first.id, pair.second.id)
+                val next = skipped + key
+                val readCount = snapshot.books.count { it.status == ReadingStatus.READ }
+                val maxPairs = (readCount * (readCount - 1)) / 2
+                if (next.size >= maxPairs) emptySet() else next
+            } ?: return@launch
+            _skippedPairs.value = updated
+        }
     }
 
     fun undoLastDuel(onUndone: () -> Unit = {}) {

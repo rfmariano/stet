@@ -10,7 +10,6 @@ data class CfScoringResult(
     val matchedNodeByBookId: Map<String, Int>,
     val scores: DoubleArray,
     val bestSeedTitle: Array<String?>,
-    val bestSeedContribution: DoubleArray,
     val matchedReadCount: Int,
 )
 
@@ -41,9 +40,7 @@ object CfScorer {
 
         for (book in books) {
             val nodeIdx = cachedMatches[book.id] ?: graph.matchBook(book)
-            if (nodeIdx >= 0) {
-                matched[book.id] = nodeIdx
-            }
+            matched[book.id] = nodeIdx
             if (nodeIdx < 0) continue
 
             when (book.status) {
@@ -98,7 +95,6 @@ object CfScorer {
             matchedNodeByBookId = matched,
             scores = scores,
             bestSeedTitle = bestSeedTitle,
-            bestSeedContribution = bestSeedContrib,
             matchedReadCount = positiveSeeds.size,
         )
     }

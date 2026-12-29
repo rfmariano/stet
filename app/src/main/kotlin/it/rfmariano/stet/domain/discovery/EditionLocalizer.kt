@@ -2,16 +2,15 @@ package it.rfmariano.stet.domain.discovery
 
 import it.rfmariano.stet.data.source.BookDiscoverySource
 import it.rfmariano.stet.model.DiscoveryRecommendation
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
- * Localizes English Taste Graph picks into the user's preferred non-English language.
- *
- * Fixes:
- * - Bug B-12: Matches merged source labels like `"Taste Graph · Open Library"` rather than
- *   checking exact `.equals("Open Library")`.
- * - Bug #1: Sets `language = targetLanguage` explicitly on localized cards (including Apple Books
- *   editions that leave `workKey` empty) so `rescoreCachedDiscovery` never rejects them via the
- *   retained English ISBN!
+ * Localizes English Taste Graph picks into the user's preferred non-English language
+ * using bounded parallel requests.
  */
 object EditionLocalizer {
 
@@ -20,40 +19,50 @@ object EditionLocalizer {
         targetLanguage: String,
         source: BookDiscoverySource,
         maxToLocalize: Int = 10,
-    ): List<DiscoveryRecommendation> {
+    ): List<DiscoveryRecommendation> = coroutineScope {
         val lang = targetLanguage.lowercase().take(2)
-        if (lang.isEmpty() || lang == "en") return recommendations
+        if (lang.isEmpty() || lang == "en" || maxToLocalize <= 0) return@coroutineScope recommendations
 
-        var localizedCount = 0
-        return recommendations.map { rec ->
+        val candidateIndices = ArrayList<Int>(minOf(maxToLocalize, recommendations.size))
+        for (i in recommendations.indices) {
+            if (candidateIndices.size >= maxToLocalize) break
+            val rec = recommendations[i]
             val alreadyTarget = rec.language.equals(lang, ignoreCase = true)
             val eligibleSource = rec.sourceLabel.contains("Taste Graph", ignoreCase = true) ||
                 rec.sourceLabel.contains("Open Library", ignoreCase = true)
-            if (alreadyTarget || !eligibleSource || localizedCount >= maxToLocalize) {
-                rec
-            } else {
-                val edition = source.localizeEdition(
-                    title = rec.title,
-                    author = rec.author,
-                    workKey = rec.workKey,
-                    targetLanguage = lang,
-                )
-                if (edition != null) {
-                    localizedCount++
-                    rec.copy(
-                        title = edition.title.ifBlank { rec.title },
-                        author = edition.author.ifBlank { rec.author },
-                        isbn = edition.isbn.ifBlank { rec.isbn },
-                        workKey = edition.workKey.ifBlank { rec.workKey },
-                        coverUrl = edition.coverUrl.ifBlank { rec.coverUrl },
-                        language = edition.language.ifBlank { lang },
-                        sourceLabel = "Taste Graph · ${edition.sourceLabel}",
-                        isLiveSource = true,
-                    )
-                } else {
-                    rec
-                }
+            if (!alreadyTarget && eligibleSource) {
+                candidateIndices.add(i)
             }
         }
+        if (candidateIndices.isEmpty()) return@coroutineScope recommendations
+
+        val semaphore = Semaphore(4)
+        val localizedByIndex = candidateIndices.map { idx ->
+            async {
+                val rec = recommendations[idx]
+                val edition = semaphore.withPermit {
+                    source.localizeEdition(
+                        title = rec.title,
+                        author = rec.author,
+                        workKey = rec.workKey,
+                        targetLanguage = lang,
+                    )
+                }
+                idx to edition?.let {
+                    rec.copy(
+                        title = it.title.ifBlank { rec.title },
+                        author = it.author.ifBlank { rec.author },
+                        isbn = it.isbn.ifBlank { rec.isbn },
+                        workKey = it.workKey.ifBlank { rec.workKey },
+                        coverUrl = it.coverUrl.ifBlank { rec.coverUrl },
+                        language = it.language.ifBlank { lang },
+                        sourceLabel = "Taste Graph · ${it.sourceLabel}",
+                        isLiveSource = true,
+                    )
+                }
+            }
+        }.awaitAll().toMap()
+
+        recommendations.mapIndexed { idx, rec -> localizedByIndex[idx] ?: rec }
     }
 }

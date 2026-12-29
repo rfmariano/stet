@@ -50,9 +50,9 @@ class OpenLibraryClient(
     }
 
     override suspend fun findCoverUrl(title: String, author: String, isbn: String): String? {
-        val cleanIsbn = isbn.filter { it in '0'..'9' || it == 'X' || it == 'x' }.uppercase()
-        if (cleanIsbn.length == 10 || cleanIsbn.length == 13) {
-            val isbnCover = "https://covers.openlibrary.org/b/isbn/$cleanIsbn-L.jpg?default=false"
+        val cleanIsbn = BookTextMatcher.cleanIsbn(isbn)
+        if (cleanIsbn.isNotEmpty()) {
+            val isbnCover = isbnCoverUrl(cleanIsbn)
             if (http.headReturnsOk(isbnCover)) return isbnCover
         }
         val query = listOf(title, author).filter { it.isNotBlank() }.joinToString(" ")
@@ -69,7 +69,7 @@ class OpenLibraryClient(
             if (coverId > 0 && BookTextMatcher.isSameWorkTitle(title, docTitle) &&
                 (author.isBlank() || BookTextMatcher.isSameAuthor(author, docAuthor))
             ) {
-                val candidate = "https://covers.openlibrary.org/b/id/$coverId-L.jpg?default=false"
+                val candidate = idCoverUrl(coverId)
                 if (http.headReturnsOk(candidate)) return candidate
             }
         }
@@ -124,7 +124,7 @@ class OpenLibraryClient(
         }
 
         val coverId = edition.arr("covers")?.firstOrNull()?.asStr()?.toIntOrNull() ?: 0
-        val coverUrl = if (coverId > 0) "https://covers.openlibrary.org/b/id/$coverId-L.jpg" else ""
+        val coverUrl = if (coverId > 0) idCoverUrl(coverId) else ""
         val lang = edition.arr("languages")?.firstOrNull()
             ?.let { it as? JsonObject }?.str("key")
             ?.substringAfterLast('/')
@@ -172,7 +172,7 @@ class OpenLibraryClient(
                     val isbn = entry.arr("isbn_13")?.firstOrNull()?.asStr().orEmpty()
                         .ifBlank { entry.arr("isbn_10")?.firstOrNull()?.asStr().orEmpty() }
                     val coverId = entry.arr("covers")?.firstOrNull()?.asStr()?.toIntOrNull() ?: 0
-                    val coverUrl = if (coverId > 0) "https://covers.openlibrary.org/b/id/$coverId-L.jpg" else ""
+                    val coverUrl = if (coverId > 0) idCoverUrl(coverId) else ""
                     return LocalizedEdition(
                         title = locTitle,
                         author = author,
@@ -205,7 +205,7 @@ class OpenLibraryClient(
                 author = docAuthor.ifBlank { author },
                 isbn = isbn,
                 workKey = wk.ifBlank { normWorkKey },
-                coverUrl = if (coverId > 0) "https://covers.openlibrary.org/b/id/$coverId-L.jpg" else "",
+                coverUrl = if (coverId > 0) idCoverUrl(coverId) else "",
                 language = targetLanguage.lowercase().take(2),
                 sourceLabel = SOURCE_LABEL,
             )
@@ -224,7 +224,7 @@ class OpenLibraryClient(
             if (BookTextMatcher.isSpamOrBoxSetTitle(title)) continue
 
             val coverId = doc.intVal("cover_i")
-            val coverUrl = if (coverId > 0) "https://covers.openlibrary.org/b/id/$coverId-L.jpg" else ""
+            val coverUrl = if (coverId > 0) idCoverUrl(coverId) else ""
             val workKey = BookTextMatcher.normalizeWorkKey(doc.str("key"))
             val year = doc.intVal("first_publish_year")
             val lang = doc.arr("language")?.firstOrNull()?.asStr()
@@ -255,6 +255,12 @@ class OpenLibraryClient(
         const val SOURCE_LABEL = "Open Library"
         private const val BASE_URL = "https://openlibrary.org"
         private const val SEARCH_FIELDS = "key,title,author_name,first_publish_year,cover_i,subject,language"
+
+        fun isbnCoverUrl(cleanIsbn: String): String =
+            "https://covers.openlibrary.org/b/isbn/$cleanIsbn-L.jpg?default=false"
+
+        fun idCoverUrl(coverId: Int): String =
+            "https://covers.openlibrary.org/b/id/$coverId-L.jpg?default=false"
 
         private fun toOlLanguageCode(iso2: String): String = when (iso2.lowercase().take(2)) {
             "en" -> "eng"

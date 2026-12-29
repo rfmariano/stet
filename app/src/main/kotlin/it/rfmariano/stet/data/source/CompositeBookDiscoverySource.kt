@@ -89,8 +89,20 @@ class CompositeBookDiscoverySource(
 
     private fun orderedSources(primary: BookSourcePreference): List<BookDiscoverySource> = when (primary) {
         BookSourcePreference.NONE -> emptyList()
-        BookSourcePreference.OPEN_LIBRARY -> listOf(openLibrary, appleBooks, googleBooks)
-        BookSourcePreference.APPLE_BOOKS -> listOf(appleBooks, openLibrary, googleBooks)
-        BookSourcePreference.GOOGLE_BOOKS -> listOf(googleBooks, openLibrary, appleBooks)
+        BookSourcePreference.OPEN_LIBRARY -> buildList {
+            add(openLibrary)
+            add(appleBooks)
+            if (googleBooks.hasApiKey()) add(googleBooks)
+        }
+        BookSourcePreference.APPLE_BOOKS -> buildList {
+            add(appleBooks)
+            add(openLibrary)
+            if (googleBooks.hasApiKey()) add(googleBooks)
+        }
+        BookSourcePreference.GOOGLE_BOOKS -> buildList {
+            if (googleBooks.hasApiKey()) add(googleBooks)
+            add(openLibrary)
+            add(appleBooks)
+        }
     }
 }

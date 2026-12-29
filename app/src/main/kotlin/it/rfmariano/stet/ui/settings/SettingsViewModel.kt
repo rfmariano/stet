@@ -18,6 +18,9 @@ import it.rfmariano.stet.model.ImportPriorMode
 import it.rfmariano.stet.model.ThemeMode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +29,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -94,12 +99,14 @@ class SettingsViewModel(
     }
 
     fun setCoverSource(pref: BookSourcePreference) {
+        coverMissCache.clear()
         viewModelScope.launch {
             repository.updateSettings { it.copy(coverSource = pref) }
         }
     }
 
     fun setGoogleBooksApiKey(key: String) {
+        coverMissCache.clear()
         viewModelScope.launch {
             repository.updateSettings { it.copy(googleBooksApiKey = key.trim()) }
         }
@@ -268,27 +275,43 @@ class SettingsViewModel(
         }
     }
 
+    private val coverMissCache = java.util.Collections.synchronizedSet(HashSet<String>())
+
     fun syncMissingCovers(onFinished: (Int) -> Unit) {
         if (_isSyncingCovers.value) return
+        if (repository.snapshot.value.settings.coverSource == BookSourcePreference.NONE) {
+            onFinished(0)
+            return
+        }
         viewModelScope.launch {
             _isSyncingCovers.value = true
             var updatedTotal = 0
             try {
-                val missing = repository.snapshot.value.books.filter { it.coverUrlOverride.isBlank() }
-                val batch = HashMap<String, String>(24)
-                for (book in missing) {
-                    val url = discoverySource.findCoverUrl(book.title, book.author, book.isbn)
-                    if (!url.isNullOrBlank()) {
-                        batch[book.id] = url
-                        updatedTotal++
-                        if (batch.size >= 20) {
-                            repository.batchUpdateCovers(batch.toMap())
-                            batch.clear()
-                        }
-                    }
+                val missing = repository.snapshot.value.books.filter {
+                    it.coverUrlOverride.isBlank() && it.id !in coverMissCache
                 }
-                if (batch.isNotEmpty()) {
-                    repository.batchUpdateCovers(batch.toMap())
+                val semaphore = Semaphore(4)
+                val chunks = missing.chunked(20)
+                for (chunk in chunks) {
+                    val found = coroutineScope {
+                        chunk.map { book ->
+                            async(ioDispatcher) {
+                                val url = semaphore.withPermit {
+                                    discoverySource.findCoverUrl(book.title, book.author, book.isbn)
+                                }
+                                if (url.isNullOrBlank()) {
+                                    coverMissCache.add(book.id)
+                                    null
+                                } else {
+                                    book.id to url
+                                }
+                            }
+                        }.awaitAll().filterNotNull().toMap()
+                    }
+                    if (found.isNotEmpty()) {
+                        repository.batchUpdateCovers(found)
+                        updatedTotal += found.size
+                    }
                 }
             } finally {
                 _isSyncingCovers.value = false

@@ -16,7 +16,13 @@ import org.junit.Test
 
 class BookSourcesTest {
 
-    private val http = HttpJsonClient(OkHttpClient())
+    private val noNetworkClient = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+            throw AssertionError("Unexpected outbound network request: ${chain.request().url}")
+        }
+        .build()
+
+    private val http = HttpJsonClient(noNetworkClient)
 
     @Test
     fun openLibraryClient_parsesCompactSearchDocsAndFiltersSpam() {
@@ -50,6 +56,7 @@ class BookSourcesTest {
         assertEquals("OL893415W", parsed[0].workKey)
         assertEquals(1965, parsed[0].firstPublishYear)
         assertEquals("en", parsed[0].language)
+        assertEquals("https://covers.openlibrary.org/b/id/123456-L.jpg?default=false", parsed[0].coverUrl)
     }
 
     @Test
@@ -143,5 +150,14 @@ class BookSourcesTest {
             allowNetworkProvider = { false },
         )
         assertEquals(null, offlineResolver.resolvePreviewUrl("Dune", "Frank Herbert"))
+    }
+
+    @Test
+    fun googleBooksClient_skipsNetworkCallsWithoutApiKey() = runTest {
+        val keyless = GoogleBooksClient(http, apiKeyProvider = { "" })
+        assertEquals(BookSearchOutcome.Failed, keyless.searchBooksWithStatus("Dune"))
+        assertTrue(keyless.searchBySubject("Science Fiction").isEmpty())
+        assertEquals(null, keyless.findCoverUrl("Dune", "Frank Herbert", "9780441172719"))
+        assertEquals(null, keyless.localizeEdition("Dune", "Frank Herbert", "OL893415W", "it"))
     }
 }

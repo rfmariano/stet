@@ -198,16 +198,23 @@ object ReadingPlanBuilder {
             }
         }
 
+        // Reusable scratch structures to avoid 2,250+ collection allocations during SA
+        val authors = HashMap<String, Int>(k * 2)
+        val seriesSet = HashSet<String>(k * 2)
+        val countries = HashSet<String>(k * 2)
+        val eraSet = HashSet<String>(k * 2)
+        val tagSet = HashSet<String>(k * 4)
+
         fun evaluate(indices: IntArray): Double {
             var affinitySum = 0.0
             var fictionCount = 0
             var awardCount = 0
             var tbrCount = 0
-            val authors = HashMap<String, Int>(k * 2)
-            val seriesSet = HashSet<String>(k)
-            val countries = HashSet<String>(k)
-            val eraSet = HashSet<String>(k)
-            val tagSet = HashSet<String>(k * 3)
+            authors.clear()
+            seriesSet.clear()
+            countries.clear()
+            eraSet.clear()
+            tagSet.clear()
             var authorViolation = 0
             var seriesViolation = 0
 
