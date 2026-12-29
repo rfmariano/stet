@@ -79,10 +79,11 @@ class GoogleBooksClient(
         val lang = targetLanguage.lowercase().take(2)
         val q = listOf(title, author).filter { it.isNotBlank() }.joinToString(" ")
         if (q.isBlank()) return null
-        val url = buildUrl(q = q, limit = 5, language = lang)
+        val url = buildUrl(q = q, limit = 8, language = lang)
         val root = http.getJsonObject(url) ?: return null
         val match = parseVolumes(root).firstOrNull {
-            author.isBlank() || BookTextMatcher.isSameAuthor(author, it.author)
+            (lang.isEmpty() || it.language.equals(lang, ignoreCase = true)) &&
+                (author.isBlank() || BookTextMatcher.isSameAuthor(author, it.author))
         } ?: return null
         return LocalizedEdition(
             title = match.title,

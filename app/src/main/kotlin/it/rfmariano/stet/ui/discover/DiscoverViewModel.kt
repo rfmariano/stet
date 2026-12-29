@@ -296,8 +296,8 @@ class DiscoverViewModel(
             onResolved(null)
             return
         }
-        if (rec.playBooksPreviewUrl.isNotBlank()) {
-            onResolved(rec.playBooksPreviewUrl)
+        if (previewResolver.shouldUseCachedPreviewUrl(rec.playBooksPreviewUrl, rec.language)) {
+            onResolved(previewResolver.localizePreviewUrl(rec.playBooksPreviewUrl, rec.language))
             return
         }
         if (!resolvingPreview.compareAndSet(false, true)) return
@@ -308,6 +308,7 @@ class DiscoverViewModel(
                     author = rec.author,
                     isbn = rec.isbn,
                     language = rec.language,
+                    workKey = rec.workKey,
                 )
                 onResolved(url)
             } finally {

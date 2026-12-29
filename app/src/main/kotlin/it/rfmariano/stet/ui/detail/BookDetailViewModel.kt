@@ -92,8 +92,8 @@ class BookDetailViewModel(
             onResolved(null)
             return
         }
-        if (book.playBooksPreviewUrl.isNotBlank()) {
-            onResolved(book.playBooksPreviewUrl)
+        if (previewResolver.shouldUseCachedPreviewUrl(book.playBooksPreviewUrl, book.language)) {
+            onResolved(previewResolver.localizePreviewUrl(book.playBooksPreviewUrl, book.language))
             return
         }
         if (!resolvingPreview.compareAndSet(false, true)) return
@@ -104,6 +104,7 @@ class BookDetailViewModel(
                     author = book.author,
                     isbn = book.isbn,
                     language = book.language,
+                    workKey = book.workKey,
                 )
                 if (!url.isNullOrBlank() && PlayBooksPreviewResolver.isExactPreviewUrl(url)) {
                     repository.updateBook(book.id) { it.copy(playBooksPreviewUrl = url) }

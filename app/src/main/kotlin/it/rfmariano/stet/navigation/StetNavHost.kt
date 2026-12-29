@@ -1,5 +1,6 @@
 package it.rfmariano.stet.navigation
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.Resources
@@ -56,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import it.rfmariano.stet.R
+import it.rfmariano.stet.data.source.PlayBooksPreviewResolver
 import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.ImportPriorMode
 import it.rfmariano.stet.ui.components.LocalCoverSource
@@ -671,10 +673,25 @@ private val StetBackStackSaver = listSaver<SnapshotStateList<StetNavKey>, String
     },
 )
 
-private fun openExternalUrl(context: Context, url: String): Boolean = try {
-    val intent = Intent(Intent.ACTION_VIEW, url.toUri())
-    context.startActivity(intent)
-    true
-} catch (_: Exception) {
-    false
+private fun openExternalUrl(context: Context, url: String): Boolean {
+    // Prefer native Google Play Books reader when installed; gracefully fall back to browser preview.
+    PlayBooksPreviewResolver.buildPlayBooksAppReaderUrl(url)?.let { readerUrl ->
+        try {
+            val playBooksIntent = Intent(Intent.ACTION_VIEW, readerUrl.toUri())
+                .setPackage("com.google.android.apps.books")
+            context.startActivity(playBooksIntent)
+            return true
+        } catch (_: ActivityNotFoundException) {
+            // Play Books app not installed — fall through to browser preview URL.
+        } catch (_: Exception) {
+            // Fall through to generic VIEW intent.
+        }
+    }
+    return try {
+        val intent = Intent(Intent.ACTION_VIEW, url.toUri())
+        context.startActivity(intent)
+        true
+    } catch (_: Exception) {
+        false
+    }
 }

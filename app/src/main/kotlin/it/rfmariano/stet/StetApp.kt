@@ -70,14 +70,6 @@ class StetContainer(app: Application) {
         http = httpJsonClient,
         apiKeyProvider = { repository.snapshot.value.settings.googleBooksApiKey },
     )
-    val previewResolver: PlayBooksPreviewResolver = PlayBooksPreviewResolver(
-        http = httpJsonClient,
-        apiKeyProvider = { repository.snapshot.value.settings.googleBooksApiKey },
-        allowNetworkProvider = {
-            repository.isLoaded.value &&
-                repository.snapshot.value.settings.searchSource != BookSourcePreference.NONE
-        },
-    )
     val discoverySource: BookDiscoverySource = CompositeBookDiscoverySource(
         openLibrary = openLibraryClient,
         appleBooks = appleBooksClient,
@@ -87,6 +79,23 @@ class StetContainer(app: Application) {
         },
         coverSourceProvider = {
             if (repository.isLoaded.value) repository.snapshot.value.settings.coverSource else BookSourcePreference.NONE
+        },
+    )
+    val previewResolver: PlayBooksPreviewResolver = PlayBooksPreviewResolver(
+        http = httpJsonClient,
+        apiKeyProvider = { repository.snapshot.value.settings.googleBooksApiKey },
+        allowNetworkProvider = {
+            repository.isLoaded.value &&
+                repository.snapshot.value.settings.searchSource != BookSourcePreference.NONE
+        },
+        preferredLanguageProvider = { uiPreferencesStore.state.value.language.languageTag.orEmpty() },
+        editionLocalizer = { title, author, workKey, targetLang ->
+            if (workKey.isNotBlank()) {
+                openLibraryClient.localizeEdition(title, author, workKey, targetLang)
+                    ?: discoverySource.localizeEdition(title, author, workKey, targetLang)
+            } else {
+                discoverySource.localizeEdition(title, author, workKey, targetLang)
+            }
         },
     )
 }
