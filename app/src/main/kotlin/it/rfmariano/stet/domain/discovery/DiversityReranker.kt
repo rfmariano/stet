@@ -45,7 +45,7 @@ object DiversityReranker {
                     surnames.isEmpty() || surnames.none { it in readAuthorSurnames }
                 }
                 DiscoveryFilter.AWARD_WINNERS -> rec.isAwardWinner
-                DiscoveryFilter.CLASSICS -> rec.firstPublishYear in 1..1975 || "classics" in rec.tags
+                DiscoveryFilter.CLASSICS -> (rec.firstPublishYear != 0 && rec.firstPublishYear <= 1975) || "classics" in rec.tags
                 DiscoveryFilter.SERIES_NEXT -> seriesGuard.isNextInstallment(rec.series, rec.seriesPosition)
             }
         }
@@ -64,10 +64,12 @@ object DiversityReranker {
         val authorKeys = Array(n) { BookTextMatcher.normalizeAuthorKey(candidates[it].author) }
         val seriesKeys = Array(n) { SeriesGuard.normalizeSeriesKey(candidates[it].series) }
         val tagSets = Array(n) { candidates[it].tags.toHashSet() }
-        val maxRaw = candidates.maxOf { it.rawScore }.coerceAtLeast(1e-6)
+        val maxRaw = candidates.maxOf { it.rawScore }
         val minRaw = candidates.minOf { it.rawScore }
         val span = (maxRaw - minRaw).coerceAtLeast(1e-6)
-        val normScores = DoubleArray(n) { (candidates[it].rawScore - minRaw) / span }
+        val normScores = DoubleArray(n) {
+            if (maxRaw - minRaw < 1e-6) 1.0 else (candidates[it].rawScore - minRaw) / span
+        }
 
         val selectedIndices = IntArray(minOf(limit, n))
         var selectedCount = 0

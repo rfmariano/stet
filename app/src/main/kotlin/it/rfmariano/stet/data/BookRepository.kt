@@ -90,7 +90,7 @@ class FileLibraryStorage(
     private val json = Json {
         ignoreUnknownKeys = true
         prettyPrint = false
-        encodeDefaults = true
+        encodeDefaults = false
     }
 
     override suspend fun load(): LibrarySnapshot = withContext(ioDispatcher) {
@@ -225,6 +225,25 @@ class BookRepository(
             }
         }
         return added
+    }
+
+    suspend fun addBooks(incoming: List<Book>): Int {
+        if (incoming.isEmpty()) return 0
+        var addedCount = 0
+        mutate { current ->
+            val mutableBooks = current.books.toMutableList()
+            val index = LibraryBookIndex(mutableBooks)
+            for (book in incoming) {
+                if (index.findMatchIndex(mutableBooks, book) < 0) {
+                    val idx = mutableBooks.size
+                    mutableBooks.add(book)
+                    index.register(book, idx)
+                    addedCount++
+                }
+            }
+            if (addedCount > 0) current.copy(books = mutableBooks) else current
+        }
+        return addedCount
     }
 
     suspend fun updateBook(bookId: String, transform: (Book) -> Book) {
@@ -394,30 +413,36 @@ class BookRepository(
 
         mutate { current ->
             val mutableBooks = current.books.toMutableList()
+            val index = LibraryBookIndex(mutableBooks)
             for (book in incoming) {
-                val matchIdx = mutableBooks.indexOfFirst { isSameLibraryBook(it, book) }
+                val matchIdx = index.findMatchIndex(mutableBooks, book)
                 if (matchIdx < 0) {
+                    val newIdx = mutableBooks.size
                     mutableBooks.add(book)
+                    index.register(book, newIdx)
                     added++
                 } else {
                     val existing = mutableBooks[matchIdx]
+                    val nextStatus = when {
+                        existing.status == ReadingStatus.TO_READ && book.status != ReadingStatus.TO_READ -> book.status
+                        existing.status == ReadingStatus.CURRENTLY_READING &&
+                            (book.status == ReadingStatus.READ || book.status == ReadingStatus.DID_NOT_FINISH) -> book.status
+                        else -> existing.status
+                    }
                     val merged = existing.copy(
                         isbn = existing.isbn.ifBlank { book.isbn },
                         workKey = existing.workKey.ifBlank { book.workKey },
-                        status = if (existing.status == ReadingStatus.TO_READ && book.status != ReadingStatus.TO_READ) {
-                            book.status
-                        } else {
-                            existing.status
-                        },
+                        status = nextStatus,
                         starRating = existing.starRating ?: book.starRating,
                         lastDateRead = existing.lastDateRead.ifBlank { book.lastDateRead },
                         review = existing.review.ifBlank { book.review },
-                        moods = (existing.moods + book.moods).distinct(),
-                        tags = (existing.tags + book.tags).distinct(),
+                        moods = mergeDistinctCaseInsensitive(existing.moods, book.moods),
+                        tags = mergeDistinctCaseInsensitive(existing.tags, book.tags),
                         language = existing.language.ifBlank { book.language },
                     )
                     if (merged != existing) {
                         mutableBooks[matchIdx] = merged
+                        index.register(merged, matchIdx)
                         updated++
                     } else {
                         skipped++
@@ -494,14 +519,22 @@ class BookRepository(
     suspend fun restoreSnapshot(restored: LibrarySnapshot): BackupRestoreSummary {
         ensureLoaded()
         val persisted = mutex.withLock {
+            val localKey = _snapshot.value.settings.googleBooksApiKey
+            val mergedSettings = if (restored.settings.googleBooksApiKey.isBlank() && localKey.isNotBlank()) {
+                restored.settings.copy(googleBooksApiKey = localKey)
+            } else {
+                restored.settings
+            }
+            val next = restored.copy(settings = mergedSettings)
+            // Persist atomically before updating in-memory state so a disk error never splits RAM vs disk
+            // and never performs a redundant double write/fsync.
+            writeMutex.withLock {
+                storage.save(next)
+            }
             undoStack.clear()
             _canUndo.value = false
-            _snapshot.value = restored
-            writeChannel.trySend(restored)
-            restored
-        }
-        writeMutex.withLock {
-            storage.save(persisted)
+            _snapshot.value = next
+            next
         }
         return BackupRestoreSummary(
             bookCount = persisted.books.size,
@@ -540,14 +573,78 @@ class BookRepository(
     private fun findMatchingBook(books: List<Book>, candidate: Book): Book? =
         books.firstOrNull { isSameLibraryBook(it, candidate) }
 
+    private fun mergeDistinctCaseInsensitive(existing: List<String>, incoming: List<String>): List<String> {
+        if (incoming.isEmpty()) return existing
+        val seen = HashSet<String>(existing.size + incoming.size)
+        val out = ArrayList<String>(existing.size + incoming.size)
+        for (item in existing) {
+            if (seen.add(item.trim().lowercase())) out.add(item)
+        }
+        for (item in incoming) {
+            if (seen.add(item.trim().lowercase())) out.add(item)
+        }
+        return out
+    }
+
+    private inner class LibraryBookIndex(books: List<Book>) {
+        private val byIsbn = HashMap<String, Int>(books.size)
+        private val byWorkKey = HashMap<String, Int>(books.size)
+        private val bySurname = HashMap<String, MutableList<Int>>(books.size)
+
+        init {
+            for (i in books.indices) {
+                register(books[i], i)
+            }
+        }
+
+        fun register(book: Book, idx: Int) {
+            val isbn = BookTextMatcher.isbnCore(book.isbn)
+            if (isbn.isNotEmpty() && isbn !in byIsbn) byIsbn[isbn] = idx
+            val wk = BookTextMatcher.normalizeWorkKey(book.workKey)
+            if (wk.isNotEmpty() && wk !in byWorkKey) byWorkKey[wk] = idx
+            for (sur in BookTextMatcher.authorSurnames(book.author)) {
+                val list = bySurname.getOrPut(sur) { ArrayList(2) }
+                if (idx !in list) list.add(idx)
+            }
+        }
+
+        fun findMatchIndex(books: List<Book>, candidate: Book): Int {
+            val wk = BookTextMatcher.normalizeWorkKey(candidate.workKey)
+            if (wk.isNotEmpty()) {
+                byWorkKey[wk]?.let { return it }
+            }
+            val isbn = BookTextMatcher.isbnCore(candidate.isbn)
+            if (isbn.isNotEmpty()) {
+                byIsbn[isbn]?.let { idx ->
+                    val existingWk = BookTextMatcher.normalizeWorkKey(books[idx].workKey)
+                    if (wk.isEmpty() || existingWk.isEmpty() || wk == existingWk) return idx
+                }
+            }
+            for (sur in BookTextMatcher.authorSurnames(candidate.author)) {
+                val bucket = bySurname[sur] ?: continue
+                for (idx in bucket) {
+                    if (isSameLibraryBook(books[idx], candidate)) return idx
+                }
+            }
+            return -1
+        }
+    }
+
     private fun isSameLibraryBook(a: Book, b: Book): Boolean {
-        val isbnA = BookTextMatcher.isbnCore(a.isbn)
-        val isbnB = BookTextMatcher.isbnCore(b.isbn)
-        if (isbnA.isNotEmpty() && isbnA == isbnB) return true
         val wkA = BookTextMatcher.normalizeWorkKey(a.workKey)
         val wkB = BookTextMatcher.normalizeWorkKey(b.workKey)
-        if (wkA.isNotEmpty() && wkA == wkB) return true
+        if (wkA.isNotEmpty() && wkB.isNotEmpty()) {
+            return wkA == wkB
+        }
+        val isbnA = BookTextMatcher.isbnCore(a.isbn)
+        val isbnB = BookTextMatcher.isbnCore(b.isbn)
+        if (isbnA.isNotEmpty() && isbnB.isNotEmpty()) {
+            if (isbnA == isbnB) return true
+            // Both carry distinct valid ISBNs: only treat as same work when author & full distinct title match exactly.
+            return BookTextMatcher.isSameAuthor(a.author, b.author) &&
+                BookTextMatcher.isSameLibraryTitle(a.title, b.title, requireSubtitleMatch = true)
+        }
         return BookTextMatcher.isSameAuthor(a.author, b.author) &&
-            BookTextMatcher.isSameWorkTitle(a.title, b.title)
+            BookTextMatcher.isSameLibraryTitle(a.title, b.title, requireSubtitleMatch = false)
     }
 }

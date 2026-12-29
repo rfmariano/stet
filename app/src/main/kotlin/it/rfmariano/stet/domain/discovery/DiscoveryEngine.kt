@@ -193,8 +193,13 @@ object DiscoveryEngine {
             } else {
                 0.0
             }
+            val awardBonus = if (rec.isAwardWinner) 0.08 else 0.0
             val nextBonus = if (seriesGuard.isNextInstallment(rec.series, rec.seriesPosition)) 0.35 else 0.0
-            val newRaw = rawCf * 1.65 + pref * 0.72 + bayes + nextBonus
+            val newRaw = if (rec.isLiveSource && nodeIdx < 0) {
+                pref * 0.85 + 0.15 + awardBonus + nextBonus
+            } else {
+                rawCf * 1.65 + pref * 0.72 + bayes + awardBonus + nextBonus
+            }
             rescored.add(
                 rec.copy(
                     rawScore = newRaw,
@@ -227,13 +232,13 @@ object DiscoveryEngine {
             if (deduplicator.isOwnedOrDismissed(rec.title, rec.author, rec.isbn, rec.workKey, rec.cfNodeIndex)) {
                 continue
             }
-            val key = "${BookTextMatcher.normalizeDistinctTitleKey(rec.title)}|${BookTextMatcher.authorSurname(rec.author)}"
+            val key = canonicalDedupKey(rec.title, rec.author)
             merged[key] = rec
         }
 
         for (live in liveResults) {
             if (deduplicator.isOwnedOrDismissed(live.title, live.author, live.isbn, live.workKey)) continue
-            val key = "${BookTextMatcher.normalizeDistinctTitleKey(live.title)}|${BookTextMatcher.authorSurname(live.author)}"
+            val key = canonicalDedupKey(live.title, live.author)
             val existing = merged[key]
             if (existing != null) {
                 merged[key] = existing.copy(
@@ -345,14 +350,15 @@ object DiscoveryEngine {
             val nodeIdx = cfResult?.matchedNodeByBookId?.get(book.id) ?: graph?.matchBook(book) ?: -1
             val node = if (nodeIdx >= 0 && graph != null) graph.nodeAt(nodeIdx) else null
             val tags = LinkedHashSet<String>()
-            book.tags.forEach { tags.add(it.trim().lowercase().replace(' ', '-')) }
+            book.tags.forEach { tags.add(ThemeTaxonomy.normalizeTag(it)) }
             if (nodeIdx >= 0 && graph != null) graph.forEachTag(nodeIdx) { tags.add(it) }
             val isNf = node?.isNonFiction ?: ThemeTaxonomy.inferIsNonFiction(tags, book.title)
             val year = book.firstPublishYear.takeIf { it != 0 } ?: (node?.firstPublishYear ?: 0)
             val rawCf = if (nodeIdx >= 0 && cfResult != null) cfResult.scores[nodeIdx] else 0.0
             val pref = preferenceModel.scoreFeatures(tags, book.author, isNf, year)
             val bayes = if (node != null) bayesianQualityPrior(node.avgRating, node.ratingsCount) else 0.0
-            val score = rawCf * 1.65 + pref * 0.72 + bayes
+            val awardBonus = if (node?.isAwardWinner == true) 0.08 else 0.0
+            val score = rawCf * 1.65 + pref * 0.72 + bayes + awardBonus
 
             val bestSeed = if (nodeIdx >= 0 && cfResult != null) cfResult.bestSeedTitle[nodeIdx] else null
             val reason = when {
@@ -419,7 +425,7 @@ object DiscoveryEngine {
         }
         DiscoveryFilter.AWARD_WINNERS -> node.isAwardWinner
         DiscoveryFilter.CLASSICS -> {
-            if (node.firstPublishYear in 1..1975) return true
+            if (node.firstPublishYear != 0 && node.firstPublishYear <= 1975) return true
             var hasClassic = false
             graph.forEachTag(nodeIdx) { if (it == "classics") hasClassic = true }
             hasClassic
@@ -463,10 +469,15 @@ object DiscoveryEngine {
         return "Recommended by Taste Graph"
     }
 
+    internal fun canonicalDedupKey(title: String, author: String): String {
+        val surnames = BookTextMatcher.authorSurnames(author).sorted().joinToString(",")
+        return "${BookTextMatcher.normalizeDistinctTitleKey(title)}|$surnames"
+    }
+
     internal fun scoreToMatchPercent(rawScore: Double): Int {
-        // Maps rawScore in [-0.5 .. 2.2] smoothly into [52 .. 99]
+        // Maps rawScore in [-0.35 .. 1.90] smoothly into [52 .. 99]
         val normalized = ((rawScore + 0.35) / 2.25).coerceIn(0.0, 1.0)
-        return (52 + normalized * 47.0).roundToInt().coerceIn(50, 99)
+        return (52 + normalized * 47.0).roundToInt()
     }
 
     private data class ScoredNode(

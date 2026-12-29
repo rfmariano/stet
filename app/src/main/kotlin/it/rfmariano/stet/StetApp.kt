@@ -69,13 +69,20 @@ class StetContainer(app: Application) {
     val previewResolver: PlayBooksPreviewResolver = PlayBooksPreviewResolver(
         http = httpJsonClient,
         apiKeyProvider = { repository.snapshot.value.settings.googleBooksApiKey },
-        allowNetworkProvider = { repository.snapshot.value.settings.searchSource != BookSourcePreference.NONE },
+        allowNetworkProvider = {
+            repository.isLoaded.value &&
+                repository.snapshot.value.settings.searchSource != BookSourcePreference.NONE
+        },
     )
     val discoverySource: BookDiscoverySource = CompositeBookDiscoverySource(
         openLibrary = openLibraryClient,
         appleBooks = appleBooksClient,
         googleBooks = googleBooksClient,
-        searchSourceProvider = { repository.snapshot.value.settings.searchSource },
-        coverSourceProvider = { repository.snapshot.value.settings.coverSource },
+        searchSourceProvider = {
+            if (repository.isLoaded.value) repository.snapshot.value.settings.searchSource else BookSourcePreference.NONE
+        },
+        coverSourceProvider = {
+            if (repository.isLoaded.value) repository.snapshot.value.settings.coverSource else BookSourcePreference.NONE
+        },
     )
 }

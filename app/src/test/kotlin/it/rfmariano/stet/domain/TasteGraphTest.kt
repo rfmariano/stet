@@ -173,6 +173,20 @@ class TasteGraphTest {
         assertEquals(true, BookTextMatcher.isSameWorkTitle("Star Wars: Thrawn", "Star Wars: Thrawn (Thrawn, #1)"))
         assertEquals(true, BookTextMatcher.isSameWorkTitle("Sapiens", "Sapiens: A Brief History of Humankind"))
         assertEquals(true, BookTextMatcher.isSameWorkTitle("The Goldfinch: A Novel", "The Goldfinch: Pulitzer Edition"))
+
+        // Generalized non-collision invariants: ordinal/Roman numerals, shared prefixes, leading English words, abbreviations, author first names
+        assertEquals(false, BookTextMatcher.isSameWorkTitle("Chronicle Part I", "Chronicle Part II"))
+        assertEquals(false, BookTextMatcher.isSameWorkTitle("Chronicle Vol. 1", "Chronicle Vol. 2"))
+        assertEquals(false, BookTextMatcher.isSameWorkTitle("Chronicles of Alpha Beta", "Tales of Alpha Beta"))
+        assertEquals(false, BookTextMatcher.isSameWorkTitle("Journey in the Quiet Woods", "Journey on the Open Plain"))
+        assertEquals("irobot", BookTextMatcher.normalizeTitleKey("I, Robot"))
+        assertEquals("diehard", BookTextMatcher.normalizeTitleKey("Die Hard"))
+        assertEquals("deptofspeculation", BookTextMatcher.normalizeTitleKey("Dept. of Speculation"))
+        assertEquals("500daysofsummer", BookTextMatcher.normalizeTitleKey("(500) Days of Summer"))
+        assertEquals(false, BookTextMatcher.isSameAuthor("Stephen King", "Sarah King"))
+        assertEquals(true, BookTextMatcher.isSameAuthor("S. King", "Stephen King"))
+        assertEquals("9780441172719", BookTextMatcher.cleanIsbn("978-0-441-17271-9"))
+        assertEquals("", BookTextMatcher.cleanIsbn("uid-x-123456789"))
     }
 
     @Test

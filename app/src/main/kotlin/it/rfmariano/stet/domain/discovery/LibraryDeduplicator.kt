@@ -29,8 +29,8 @@ class LibraryDeduplicator(
 
     private data class OwnedTitle(
         val rawTitle: String,
-        val titleKey: String,
         val rawAuthor: String,
+        val workKey: String,
     )
 
     init {
@@ -45,7 +45,7 @@ class LibraryDeduplicator(
 
             val tk = BookTextMatcher.normalizeTitleKey(book.title)
             if (tk.isNotEmpty()) {
-                val ownedEntry = OwnedTitle(book.title, tk, book.author)
+                val ownedEntry = OwnedTitle(book.title, book.author, wk)
                 for (sur in BookTextMatcher.authorSurnames(book.author)) {
                     ownedBySurname.getOrPut(sur) { ArrayList(2) }.add(ownedEntry)
                 }
@@ -91,6 +91,7 @@ class LibraryDeduplicator(
             if (dismissedBySurname[sur]?.any { BookTextMatcher.isSameWorkTitle(it, title) } == true) return true
             val sameAuthorBooks = ownedBySurname[sur] ?: continue
             for (owned in sameAuthorBooks) {
+                if (wk.isNotEmpty() && owned.workKey.isNotEmpty() && wk != owned.workKey) continue
                 if (!BookTextMatcher.isSameAuthor(owned.rawAuthor, author)) continue
                 if (BookTextMatcher.isSameWorkTitle(owned.rawTitle, title)) {
                     return true

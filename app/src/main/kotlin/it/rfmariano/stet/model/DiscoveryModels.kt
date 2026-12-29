@@ -103,6 +103,7 @@ data class QuickPlaceState(
     val highIndex: Int,
     val step: Int,
     val maxSteps: Int,
+    val tiedAtPivot: Boolean = false,
 ) {
     val pivotIndex: Int
         get() = (lowIndex + highIndex) / 2

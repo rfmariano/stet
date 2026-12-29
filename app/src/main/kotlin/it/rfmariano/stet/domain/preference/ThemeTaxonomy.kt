@@ -70,8 +70,10 @@ object ThemeTaxonomy {
         "food", "non-fiction", "nonfiction",
     )
 
+    fun normalizeTag(rawTag: String): String = rawTag.trim().lowercase().replace(' ', '-')
+
     fun formatTagLabel(rawTag: String): String {
-        val key = rawTag.trim().lowercase().replace(' ', '-')
+        val key = normalizeTag(rawTag)
         DISPLAY_LABELS[key]?.let { return it }
         if (key.contains("sci-fi")) {
             val prefix = key.substringBefore("sci-fi").trim('-')
@@ -97,19 +99,19 @@ object ThemeTaxonomy {
         var nfScore = 0
         var ficScore = 0
         for (raw in tags) {
-            val t = raw.trim().lowercase().replace(' ', '-')
+            val t = normalizeTag(raw)
             if (t in NON_FICTION_TAGS) nfScore++
             if (t in FICTION_TAGS) ficScore++
         }
         if (nfScore > ficScore) return true
         if (ficScore > nfScore) return false
         val lower = title.lowercase()
-        return lower.contains("diary of") ||
-            lower.contains("memoir") ||
+        return lower.contains("memoir") ||
             lower.contains("biography") ||
-            lower.contains("history of") ||
-            lower.contains("selfish gene") ||
-            lower.contains("thinking, fast")
+            lower.contains("autobiography") ||
+            lower.contains("a brief history") ||
+            lower.contains("handbook") ||
+            lower.contains("field guide")
     }
 
     fun eraBucket(year: Int): String = when {

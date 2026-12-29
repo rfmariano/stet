@@ -72,6 +72,9 @@ class SettingsViewModel(
     private val _isTransferringBackup = MutableStateFlow(false)
     val isTransferringBackup: StateFlow<Boolean> = _isTransferringBackup.asStateFlow()
 
+    private val _isImportingCsv = MutableStateFlow(false)
+    val isImportingCsv: StateFlow<Boolean> = _isImportingCsv.asStateFlow()
+
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             repository.updateSettings { it.copy(themeMode = mode) }
@@ -110,6 +113,13 @@ class SettingsViewModel(
 
     fun testGoogleBooksKey(candidateKey: String, onResult: (Boolean) -> Unit) {
         if (_isTestingKey.value) return
+        val currentSettings = repository.snapshot.value.settings
+        if (currentSettings.searchSource == BookSourcePreference.NONE &&
+            currentSettings.coverSource == BookSourcePreference.NONE
+        ) {
+            onResult(false)
+            return
+        }
         viewModelScope.launch {
             _isTestingKey.value = true
             try {
@@ -128,28 +138,34 @@ class SettingsViewModel(
         onSuccess: (ImportMergeSummary) -> Unit,
         onError: () -> Unit,
     ) {
+        if (_isImportingCsv.value) return
         viewModelScope.launch {
-            val csvText = withContext(ioDispatcher) {
-                try {
-                    contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                } catch (_: Exception) {
-                    null
+            _isImportingCsv.value = true
+            try {
+                val csvText = withContext(ioDispatcher) {
+                    try {
+                        contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    } catch (_: Exception) {
+                        null
+                    }
                 }
+                if (csvText.isNullOrBlank()) {
+                    onError()
+                    return@launch
+                }
+                val parsed = withContext(Dispatchers.Default) {
+                    val res = StoryGraphCsvParser.parse(csvText)
+                    StoryGraphCsvParser.materialize(res.rows, priorMode)
+                }
+                if (parsed.isEmpty()) {
+                    onError()
+                    return@launch
+                }
+                val summary = repository.importBooks(parsed)
+                onSuccess(summary)
+            } finally {
+                _isImportingCsv.value = false
             }
-            if (csvText.isNullOrBlank()) {
-                onError()
-                return@launch
-            }
-            val parsed = withContext(Dispatchers.Default) {
-                val res = StoryGraphCsvParser.parse(csvText)
-                StoryGraphCsvParser.materialize(res.rows, priorMode)
-            }
-            if (parsed.isEmpty()) {
-                onError()
-                return@launch
-            }
-            val summary = repository.importBooks(parsed)
-            onSuccess(summary)
         }
     }
 
@@ -169,7 +185,9 @@ class SettingsViewModel(
                 }
                 val written = withContext(ioDispatcher) {
                     try {
-                        contentResolver.openOutputStream(uri)?.use { out ->
+                        val stream = runCatching { contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+                            ?: contentResolver.openOutputStream(uri)
+                        stream?.use { out ->
                             out.write(payload.toByteArray(Charsets.UTF_8))
                             out.flush()
                             true
@@ -206,7 +224,23 @@ class SettingsViewModel(
             try {
                 val rawJson = withContext(ioDispatcher) {
                     try {
-                        contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(8192)
+                            var total = 0
+                            var exceeded = false
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read < 0) break
+                                total += read
+                                if (total > LibraryBackupCodec.MAX_BACKUP_BYTES) {
+                                    exceeded = true
+                                    break
+                                }
+                                out.write(buf, 0, read)
+                            }
+                            if (exceeded) null else out.toString(Charsets.UTF_8.name())
+                        }
                     } catch (_: Exception) {
                         null
                     }
@@ -222,8 +256,12 @@ class SettingsViewModel(
                     onError()
                     return@launch
                 }
-                val summary = repository.restoreSnapshot(decoded)
-                onSuccess(summary)
+                val summary = runCatching { repository.restoreSnapshot(decoded) }.getOrNull()
+                if (summary != null) {
+                    onSuccess(summary)
+                } else {
+                    onError()
+                }
             } finally {
                 _isTransferringBackup.value = false
             }
