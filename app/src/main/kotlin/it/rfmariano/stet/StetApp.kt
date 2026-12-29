@@ -6,6 +6,7 @@ import coil.ImageLoaderFactory
 import it.rfmariano.stet.data.BookRepository
 import it.rfmariano.stet.data.FileLibraryStorage
 import it.rfmariano.stet.data.TasteGraphStore
+import it.rfmariano.stet.data.UiPreferencesStore
 import it.rfmariano.stet.data.source.AppleBooksClient
 import it.rfmariano.stet.data.source.BookDiscoverySource
 import it.rfmariano.stet.data.source.CompositeBookDiscoverySource
@@ -30,6 +31,7 @@ class StetApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         container = StetContainer(this)
+        container.uiPreferencesStore.applyStoredTheme()
     }
 
     override fun newImageLoader(): ImageLoader {
@@ -54,6 +56,8 @@ class StetContainer(app: Application) {
     val okHttpClient: OkHttpClient = HttpJsonClient.createSharedOkHttpClient(app.cacheDir)
     val httpJsonClient: HttpJsonClient = HttpJsonClient(okHttpClient)
 
+    val uiPreferencesStore: UiPreferencesStore = UiPreferencesStore(app)
+
     val repository: BookRepository = BookRepository(
         storage = FileLibraryStorage(File(app.filesDir, "stet_library.json")),
     )
@@ -66,14 +70,6 @@ class StetContainer(app: Application) {
         http = httpJsonClient,
         apiKeyProvider = { repository.snapshot.value.settings.googleBooksApiKey },
     )
-    val previewResolver: PlayBooksPreviewResolver = PlayBooksPreviewResolver(
-        http = httpJsonClient,
-        apiKeyProvider = { repository.snapshot.value.settings.googleBooksApiKey },
-        allowNetworkProvider = {
-            repository.isLoaded.value &&
-                repository.snapshot.value.settings.searchSource != BookSourcePreference.NONE
-        },
-    )
     val discoverySource: BookDiscoverySource = CompositeBookDiscoverySource(
         openLibrary = openLibraryClient,
         appleBooks = appleBooksClient,
@@ -83,6 +79,23 @@ class StetContainer(app: Application) {
         },
         coverSourceProvider = {
             if (repository.isLoaded.value) repository.snapshot.value.settings.coverSource else BookSourcePreference.NONE
+        },
+    )
+    val previewResolver: PlayBooksPreviewResolver = PlayBooksPreviewResolver(
+        http = httpJsonClient,
+        apiKeyProvider = { repository.snapshot.value.settings.googleBooksApiKey },
+        allowNetworkProvider = {
+            repository.isLoaded.value &&
+                repository.snapshot.value.settings.searchSource != BookSourcePreference.NONE
+        },
+        preferredLanguageProvider = { uiPreferencesStore.state.value.language.languageTag.orEmpty() },
+        editionLocalizer = { title, author, workKey, targetLang ->
+            if (workKey.isNotBlank()) {
+                openLibraryClient.localizeEdition(title, author, workKey, targetLang)
+                    ?: discoverySource.localizeEdition(title, author, workKey, targetLang)
+            } else {
+                discoverySource.localizeEdition(title, author, workKey, targetLang)
+            }
         },
     )
 }

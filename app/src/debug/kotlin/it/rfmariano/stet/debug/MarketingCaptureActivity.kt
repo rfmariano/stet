@@ -13,8 +13,10 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.lifecycleScope
 import it.rfmariano.stet.StetApp
 import it.rfmariano.stet.data.BookRepository
+import it.rfmariano.stet.data.InMemoryUiPreferences
 import it.rfmariano.stet.data.LibraryStorage
 import it.rfmariano.stet.data.StarterShelfSeed
+import it.rfmariano.stet.data.UiPreferences
 import it.rfmariano.stet.model.LibrarySnapshot
 import it.rfmariano.stet.model.ThemeMode
 import it.rfmariano.stet.navigation.HomeTab
@@ -86,7 +88,14 @@ class MarketingCaptureActivity : ComponentActivity() {
             appContainer.previewResolver,
         )
         val detailVm = BookDetailViewModel(ephemeralRepo, appContainer.previewResolver)
-        val settingsVm = SettingsViewModel(ephemeralRepo, appContainer.discoverySource, appContainer.googleBooksClient)
+        val settingsVm = SettingsViewModel(
+            repository = ephemeralRepo,
+            uiPreferencesPort = InMemoryUiPreferences(
+                UiPreferences(themeMode = themeMode, dynamicColor = false),
+            ),
+            discoverySource = appContainer.discoverySource,
+            googleBooksClient = appContainer.googleBooksClient,
+        )
 
         val (initialTab, initialDest, openPlan) = when (scenario) {
             "duel" -> Triple(HomeTab.DUEL, StetNavKey.Home, false)

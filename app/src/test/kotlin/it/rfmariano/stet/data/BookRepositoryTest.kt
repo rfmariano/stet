@@ -350,4 +350,63 @@ class BookRepositoryTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun setDemoMode_isNonDestructiveAndPersistsSettingsToRealLibrary() = runTest {
+        val tempDir = Files.createTempDirectory("stet_demo_test").toFile()
+        try {
+            val file = File(tempDir, "library.json")
+            val dispatcher = UnconfinedTestDispatcher(testScheduler)
+            val storage = FileLibraryStorage(file, dispatcher)
+            val realBook = Book(id = "real-1", title = "My Real Book", author = "Real Author", status = ReadingStatus.READ)
+            storage.save(LibrarySnapshot(books = listOf(realBook)))
+
+            val repo = BookRepository(storage, dispatcher, backgroundScope)
+            repo.ensureLoaded()
+            assertFalse(repo.isDemoMode.value)
+
+            repo.setDemoMode(true)
+            assertTrue(repo.isDemoMode.value)
+            assertTrue(repo.snapshot.value.books.any { it.id == "demo-1" })
+            repo.addBook(Book(id = "demo-extra", title = "Temporary Demo Book", author = "Temp"))
+            repo.updateSettings { it.copy(amoledBlack = true, themeMode = ThemeMode.DARK) }
+            repo.flush()
+
+            val onDiskDuringDemo = storage.load()
+            assertEquals(listOf("My Real Book"), onDiskDuringDemo.books.map { it.title })
+            assertTrue(onDiskDuringDemo.settings.amoledBlack)
+            assertEquals(ThemeMode.DARK, onDiskDuringDemo.settings.themeMode)
+            assertFalse(onDiskDuringDemo.settings.demoModeEnabled)
+
+            repo.setDemoMode(false)
+            assertFalse(repo.isDemoMode.value)
+            assertEquals(listOf("My Real Book"), repo.snapshot.value.books.map { it.title })
+            assertTrue(repo.snapshot.value.settings.amoledBlack)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun libraryBackupCodec_inspectDetectsAlreadyCurrentAndChangesEvenWithLocalApiKey() {
+        val bookA = Book(id = "a", title = "Dune", author = "Frank Herbert", status = ReadingStatus.READ)
+        val current = LibrarySnapshot(
+            books = listOf(bookA),
+            cachedDiscovery = listOf(DiscoveryRecommendation(id = "r1", title = "Hyperion", author = "Dan Simmons")),
+            settings = AppSettings(themeMode = ThemeMode.DARK, amoledBlack = true, googleBooksApiKey = "local-secret"),
+        )
+        val sameJson = LibraryBackupCodec.encode(current)
+        val sameInspection = LibraryBackupCodec.inspect(sameJson, current)
+        assertFalse(sameInspection.hasChanges)
+        assertEquals(1, sameInspection.backupCounts.bookCount)
+        assertEquals(0, sameInspection.backupCounts.comparisonCount)
+
+        val changedJson = LibraryBackupCodec.encode(
+            current.copy(books = current.books + Book(id = "b", title = "Piranesi", author = "Susanna Clarke")),
+        )
+        val changedInspection = LibraryBackupCodec.inspect(changedJson, current)
+        assertTrue(changedInspection.hasChanges)
+        assertEquals(2, changedInspection.backupCounts.bookCount)
+        assertEquals(1, changedInspection.currentCounts.bookCount)
+    }
 }

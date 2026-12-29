@@ -172,6 +172,11 @@ class BookRepository(
     private val _isLoaded = MutableStateFlow(false)
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
 
+    private val _isDemoMode = MutableStateFlow(false)
+    val isDemoMode: StateFlow<Boolean> = _isDemoMode.asStateFlow()
+
+    private var realSnapshotBackup: LibrarySnapshot? = null
+
     private val undoStack = ArrayDeque<UndoEntry>()
     private val _canUndo = MutableStateFlow(false)
     val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
@@ -179,8 +184,13 @@ class BookRepository(
     init {
         scope.launch {
             val loaded = storage.load()
+            val sanitized = if (loaded.settings.demoModeEnabled) {
+                loaded.copy(settings = loaded.settings.copy(demoModeEnabled = false))
+            } else {
+                loaded
+            }
             mutex.withLock {
-                _snapshot.value = loaded
+                _snapshot.value = sanitized
                 _isLoaded.value = true
                 loadedDeferred.complete(Unit)
             }
@@ -207,9 +217,11 @@ class BookRepository(
      */
     suspend fun flush() {
         ensureLoaded()
-        val current = mutex.withLock { _snapshot.value }
+        val toPersist = mutex.withLock {
+            if (_isDemoMode.value) realSnapshotBackup ?: return else _snapshot.value
+        }
         writeMutex.withLock {
-            storage.save(current)
+            storage.save(toPersist)
         }
     }
 
@@ -401,7 +413,9 @@ class BookRepository(
                 comparisons = current.comparisons.filterNot { it.id == entry.comparisonId },
             )
             _snapshot.value = next
-            writeChannel.trySend(next)
+            if (!_isDemoMode.value) {
+                writeChannel.trySend(next)
+            }
             entry
         }
     }
@@ -498,17 +512,62 @@ class BookRepository(
     }
 
     suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        mutate { current ->
-            current.copy(settings = transform(current.settings))
+        ensureLoaded()
+        mutex.withLock {
+            val current = _snapshot.value
+            if (_isDemoMode.value) {
+                val baseReal = realSnapshotBackup ?: current
+                val updatedRealSettings = transform(baseReal.settings).copy(demoModeEnabled = false)
+                val nextReal = baseReal.copy(settings = updatedRealSettings)
+                realSnapshotBackup = nextReal
+                _snapshot.value = current.copy(
+                    settings = updatedRealSettings.copy(demoModeEnabled = true),
+                )
+                writeChannel.trySend(nextReal)
+            } else {
+                val next = current.copy(settings = transform(current.settings))
+                if (next != current) {
+                    _snapshot.value = next
+                    writeChannel.trySend(next)
+                }
+            }
+        }
+    }
+
+    /**
+     * Toggles non-destructive Demo Mode: switches the active in-memory snapshot to a sample
+     * library without touching the user's real library on disk, and restores the real library
+     * intact when toggled off.
+     */
+    suspend fun setDemoMode(
+        enabled: Boolean,
+        demoSnapshotProvider: () -> LibrarySnapshot = StarterShelfSeed::createDemoSnapshot,
+    ) {
+        ensureLoaded()
+        mutex.withLock {
+            if (enabled == _isDemoMode.value) return@withLock
+            undoStack.clear()
+            _canUndo.value = false
+            if (enabled) {
+                val real = _snapshot.value
+                realSnapshotBackup = real
+                _isDemoMode.value = true
+                _snapshot.value = demoSnapshotProvider().copy(
+                    settings = real.settings.copy(demoModeEnabled = true),
+                )
+            } else {
+                val restoredReal = (realSnapshotBackup ?: storage.load()).let { snap ->
+                    snap.copy(settings = snap.settings.copy(demoModeEnabled = false))
+                }
+                realSnapshotBackup = null
+                _isDemoMode.value = false
+                _snapshot.value = restoredReal
+            }
         }
     }
 
     suspend fun replaceSnapshotForDemo(demoSnapshot: LibrarySnapshot) {
-        mutate { current ->
-            undoStack.clear()
-            _canUndo.value = false
-            demoSnapshot.copy(settings = current.settings.copy(demoModeEnabled = true))
-        }
+        setDemoMode(enabled = true, demoSnapshotProvider = { demoSnapshot })
     }
 
     suspend fun exportSnapshot(): LibrarySnapshot {
@@ -519,11 +578,12 @@ class BookRepository(
     suspend fun restoreSnapshot(restored: LibrarySnapshot): BackupRestoreSummary {
         ensureLoaded()
         val persisted = mutex.withLock {
+            check(!_isDemoMode.value) { "Cannot restore backup while in demo mode." }
             val localKey = _snapshot.value.settings.googleBooksApiKey
             val mergedSettings = if (restored.settings.googleBooksApiKey.isBlank() && localKey.isNotBlank()) {
-                restored.settings.copy(googleBooksApiKey = localKey)
+                restored.settings.copy(googleBooksApiKey = localKey, demoModeEnabled = false)
             } else {
-                restored.settings
+                restored.settings.copy(demoModeEnabled = false)
             }
             val next = restored.copy(settings = mergedSettings)
             // Persist atomically before updating in-memory state so a disk error never splits RAM vs disk
@@ -543,10 +603,18 @@ class BookRepository(
     }
 
     suspend fun clearLibraryKeepSettings() {
-        mutate { current ->
+        ensureLoaded()
+        mutex.withLock {
+            check(!_isDemoMode.value) { "Cannot erase library while in demo mode." }
+            val cleared = LibrarySnapshot(
+                settings = _snapshot.value.settings.copy(demoModeEnabled = false),
+            )
+            writeMutex.withLock {
+                storage.save(cleared)
+            }
             undoStack.clear()
             _canUndo.value = false
-            LibrarySnapshot(settings = current.settings.copy(demoModeEnabled = false))
+            _snapshot.value = cleared
         }
     }
 
@@ -557,7 +625,9 @@ class BookRepository(
             val next = transform(current)
             if (next != current) {
                 _snapshot.value = next
-                writeChannel.trySend(next)
+                if (!_isDemoMode.value) {
+                    writeChannel.trySend(next)
+                }
             }
         }
     }

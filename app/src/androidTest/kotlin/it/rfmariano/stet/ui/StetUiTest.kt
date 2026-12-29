@@ -3,15 +3,23 @@ package it.rfmariano.stet.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import it.rfmariano.stet.R
 import it.rfmariano.stet.data.StarterShelfSeed
+import it.rfmariano.stet.data.UiPreferences
 import it.rfmariano.stet.domain.ranking.PairwiseRankingEngine
+import it.rfmariano.stet.model.AppSettings
+import it.rfmariano.stet.model.ThemeMode
 import it.rfmariano.stet.ui.duel.DuelMode
 import it.rfmariano.stet.ui.duel.DuelScreen
 import it.rfmariano.stet.ui.duel.DuelUiState
+import it.rfmariano.stet.ui.settings.BackupUiState
+import it.rfmariano.stet.ui.settings.SettingsScreen
 import it.rfmariano.stet.ui.shelf.RankedShelfItem
 import it.rfmariano.stet.ui.shelf.ShelfScreen
 import it.rfmariano.stet.ui.shelf.ShelfUiState
@@ -105,5 +113,49 @@ class StetUiTest {
         composeRule.onNodeWithText("Dune").assertIsDisplayed()
         composeRule.onNodeWithText("The Left Hand of Darkness").assertIsDisplayed()
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.duel_action_tie)).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreen_rendersThemePreviewAndDisablesAmoledInLightMode() {
+        composeRule.setContent {
+            StetTheme(themeMode = ThemeMode.LIGHT) {
+                SettingsScreen(
+                    settings = AppSettings(themeMode = ThemeMode.LIGHT),
+                    uiPreferences = UiPreferences(themeMode = ThemeMode.LIGHT),
+                    hasLibraryData = true,
+                    isDemoMode = false,
+                    isSyncingCovers = false,
+                    isTestingKey = false,
+                    backupUiState = BackupUiState(),
+                    onBack = {},
+                    onThemeModeChange = {},
+                    onAmoledBlackToggle = {},
+                    onDynamicColorToggle = {},
+                    onLanguageChange = {},
+                    onDefaultTabChange = {},
+                    onSearchSourceChange = {},
+                    onCoverSourceChange = {},
+                    onLiveDiscoveryToggle = {},
+                    onGoogleBooksKeySave = {},
+                    onTestGoogleBooksKey = {},
+                    onOpenImportSheet = {},
+                    onSyncMissingCovers = {},
+                    onExportBackup = {},
+                    onImportBackup = {},
+                    onConfirmRestore = {},
+                    onDismissRestore = {},
+                    onRequestEraseLibrary = {},
+                    onConfirmEraseLibrary = {},
+                    onDismissEraseLibrary = {},
+                    onDemoModeToggle = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.settings_theme_system)).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.settings_theme_light)).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.settings_theme_dark)).assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_amoled_black").assertIsNotEnabled()
+        composeRule.onNodeWithTag("settings_language").performClick()
+        composeRule.onNodeWithText("Italiano").assertIsDisplayed()
     }
 }

@@ -8,9 +8,11 @@ import it.rfmariano.stet.data.source.HttpJsonClient
 import it.rfmariano.stet.data.source.OpenLibraryClient
 import it.rfmariano.stet.data.source.PlayBooksPreviewResolver
 import it.rfmariano.stet.model.BookSourcePreference
+import it.rfmariano.stet.model.LocalizedEdition
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -159,5 +161,142 @@ class BookSourcesTest {
         assertTrue(keyless.searchBySubject("Science Fiction").isEmpty())
         assertEquals(null, keyless.findCoverUrl("Dune", "Frank Herbert", "9780441172719"))
         assertEquals(null, keyless.localizeEdition("Dune", "Frank Herbert", "OL893415W", "it"))
+    }
+
+    @Test
+    fun previewResolver_localizesUrlsPrefersReadablePreviewsAndBuildsPlayBooksReaderUrl() = runTest {
+        val italianResolver = PlayBooksPreviewResolver(
+            http = http,
+            apiKeyProvider = { "" },
+            allowNetworkProvider = { true },
+            preferredLanguageProvider = { "it" },
+        )
+        val searchUrl = italianResolver.resolvePreviewUrl("Dune", "Frank Herbert", isbn = "9780441172719", language = "en")
+        assertEquals(
+            "https://play.google.com/store/search?q=Dune+Frank+Herbert&c=books&hl=it",
+            searchUrl,
+        )
+        assertEquals(
+            "https://play.google.com/store/books/details?id=abc123&hl=it",
+            italianResolver.localizePreviewUrl("https://play.google.com/store/books/details?id=abc123"),
+        )
+        assertEquals(
+            "https://play.google.com/store/books/details?id=abc123&hl=it",
+            italianResolver.localizePreviewUrl("https://play.google.com/store/books/details?id=abc123&hl=en"),
+        )
+        assertFalse(
+            italianResolver.shouldUseCachedPreviewUrl(
+                "https://play.google.com/store/books/details?id=zzjuxQEACAAJ&hl=it",
+            ),
+        )
+        assertTrue(
+            italianResolver.shouldUseCachedPreviewUrl(
+                "https://play.google.com/store/books/details?id=abc123QBAJ&hl=it",
+            ),
+        )
+
+        val volumesJson = http.parseJsonObject(
+            """
+            {
+              "items": [
+                {
+                  "id": "zzjuxQEACAAJ",
+                  "volumeInfo": {"title": "It", "authors": ["Stephen King"], "language": "it"},
+                  "saleInfo": {"isEbook": false},
+                  "accessInfo": {"viewability": "NO_PAGES"}
+                },
+                {
+                  "id": "-rUACwAAQBAJ",
+                  "volumeInfo": {"title": "It", "authors": ["Stephen King"], "language": "en"},
+                  "saleInfo": {"isEbook": true},
+                  "accessInfo": {"viewability": "PARTIAL"}
+                },
+                {
+                  "id": "italianEbook1",
+                  "volumeInfo": {"title": "It", "authors": ["Stephen King"], "language": "it"},
+                  "saleInfo": {"isEbook": true},
+                  "accessInfo": {"viewability": "PARTIAL"}
+                }
+              ]
+            }
+            """.trimIndent(),
+        )!!
+        assertEquals(
+            "https://books.google.com/books?id=italianEbook1&printsec=frontcover&hl=it",
+            italianResolver.selectBestPreviewUrl(
+                root = volumesJson,
+                expectedTitle = "It",
+                expectedAuthor = "Stephen King",
+                expectedLanguage = "it",
+                strictTitleMatch = true,
+                strictLanguageMatch = true,
+            ),
+        )
+
+        val noPagesJson = http.parseJsonObject(
+            """
+            {
+              "items": [
+                {
+                  "id": "italianEbookNoPreview",
+                  "volumeInfo": {"title": "It", "authors": ["Stephen King"], "language": "it"},
+                  "saleInfo": {"isEbook": true},
+                  "accessInfo": {"viewability": "NO_PAGES"}
+                }
+              ]
+            }
+            """.trimIndent(),
+        )!!
+        assertEquals(
+            "https://play.google.com/store/books/details?id=italianEbookNoPreview&hl=it",
+            italianResolver.selectBestPreviewUrl(
+                root = noPagesJson,
+                expectedTitle = "It",
+                expectedAuthor = "Stephen King",
+                expectedLanguage = "it",
+                strictTitleMatch = true,
+                strictLanguageMatch = true,
+            ),
+        )
+
+        val localizedResolver = PlayBooksPreviewResolver(
+            http = http,
+            apiKeyProvider = { "" },
+            allowNetworkProvider = { true },
+            preferredLanguageProvider = { "it" },
+            editionLocalizer = { _, author, workKey, lang ->
+                LocalizedEdition(
+                    title = "Cose preziose",
+                    author = author,
+                    isbn = "9788820013479",
+                    workKey = workKey,
+                    language = lang,
+                    sourceLabel = "Open Library",
+                )
+            },
+        )
+        assertEquals(
+            "https://play.google.com/store/search?q=Cose+preziose+Stephen+King&c=books&hl=it",
+            localizedResolver.resolvePreviewUrl(
+                title = "Needful Things",
+                author = "Stephen King",
+                isbn = "9780451172815",
+                language = "en",
+                workKey = "OL81611W",
+            ),
+        )
+
+        assertEquals(
+            "https://play.google.com/books/reader?id=SZgQEAAAQBAJ&hl=it",
+            PlayBooksPreviewResolver.buildPlayBooksAppReaderUrl(
+                "https://books.google.com/books?id=SZgQEAAAQBAJ&printsec=frontcover&hl=it",
+            ),
+        )
+        assertEquals(
+            null,
+            PlayBooksPreviewResolver.buildPlayBooksAppReaderUrl(
+                "https://play.google.com/store/search?q=Dune&c=books&hl=it",
+            ),
+        )
     }
 }

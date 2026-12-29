@@ -1,5 +1,6 @@
 package it.rfmariano.stet.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 
 // Light — Editorial Bookshop (Archival Paper, Terracotta Ink, Botanical Sage, Antique Ochre)
@@ -57,3 +58,20 @@ internal val SurfaceLowDark = Color(0xFF201915)
 internal val SurfaceDefaultDark = Color(0xFF271F1B)
 internal val SurfaceHighDark = Color(0xFF322823)
 internal val SurfaceHighestDark = Color(0xFF3E332D)
+
+/**
+ * Adapts a dark [ColorScheme] for AMOLED displays by replacing base surfaces with pure black
+ * (`#000000`) while keeping stepped near-black container tones so cards, segmented lists,
+ * navigation bars, dialogs, and switches remain clearly distinguishable.
+ */
+internal fun ColorScheme.toAmoledBlack(): ColorScheme = copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceDim = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF0F0F0F),
+    surfaceContainer = Color(0xFF151515),
+    surfaceContainerHigh = Color(0xFF1E1E1E),
+    surfaceContainerHighest = Color(0xFF272727),
+    surfaceBright = Color(0xFF2E2E2E),
+)
