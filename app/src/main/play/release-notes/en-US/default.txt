@@ -1,4 +1,4 @@
-- Added JSON backup export and import in Settings for your full library, duels, and preferences.
-- Improved multilingual book matching and prevented series titles with different subtitles from merging.
-- Fixed Duel Undo to revert only the last duel without losing later edits or settings.
-- Respected Offline-only mode for cover art, fixed fast typing in Shelf search, preserved Book Details and Settings on rotation, and added Preview fallback and search error messages.
+- Redesigned Settings with Material 3 Expressive sections, live theme previews, and AMOLED black mode.
+- Added in-app language picker (English, Italian, Spanish) and Default start screen setting.
+- Upgraded JSON backup restore with a preview dialog, already-current detection, and user-facing Erase library.
+- Improved book previews to open readable localized editions directly on Google Books and avoid broken catalog links.

@@ -1,4 +1,4 @@
-- Esportazione e importazione di backup JSON nelle Impostazioni per libreria, duelli e preferenze.
-- Migliorato il riconoscimento multilingua ed evitata l'unione di libri con sottotitoli diversi.
-- Annulla nei duelli ripristina solo l'ultimo duello senza perdere modifiche o impostazioni.
-- Modalità Solo offline rispettata per le copertine, ricerca veloce più fluida, schermate preservate alla rotazione e feedback per anteprime e ricerca online.
+- Impostazioni ridisegnate in Material 3 Expressive con anteprime live del tema e modalità Nero AMOLED.
+- Aggiunti selettore lingua in-app (inglese, italiano, spagnolo) e scelta della schermata iniziale.
+- Ripristino backup JSON migliorato con anteprima dei contenuti, controllo duplicati e opzione Cancella libreria.
+- Anteprime dei libri migliorate per aprire direttamente edizioni localizzate leggibili su Google Libri senza link interrotti.

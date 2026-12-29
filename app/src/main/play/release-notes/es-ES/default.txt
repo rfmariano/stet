@@ -1,4 +1,4 @@
-- Exportación e importación de copias JSON en Ajustes para tu biblioteca, duelos y preferencias.
-- Mejorada la coincidencia multilingüe y evitada la fusión de libros de una saga con subtítulos distintos.
-- Deshacer en Duelo ahora revierte solo el último duelo sin perder cambios ni ajustes posteriores.
-- Modo Solo sin conexión respetado en portadas, búsqueda rápida más fluida, pantallas conservadas al girar y avisos en vista previa y búsqueda en línea.
+- Ajustes rediseñados en Material 3 Expressive con vistas previas de tema en vivo y modo Negro AMOLED.
+- Añadidos selector de idioma en la app (inglés, italiano, español) y pantalla inicial predeterminada.
+- Restauración de copias JSON mejorada con vista previa, detección sin cambios y opción Borrar biblioteca.
+- Vistas previas de libros mejoradas para abrir ediciones localizadas legibles en Google Libros y evitar enlaces rotos.
