@@ -2,7 +2,6 @@ package it.rfmariano.stet.data.source
 
 import it.rfmariano.stet.domain.text.BookTextMatcher
 import it.rfmariano.stet.domain.text.LanguageDetector
-import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.LocalizedEdition
 import kotlinx.serialization.json.JsonObject
@@ -20,15 +19,12 @@ class GoogleBooksClient(
     private val apiKeyProvider: () -> String = { "" },
 ) : BookDiscoverySource {
 
-    override suspend fun searchBooks(query: String, limit: Int, language: String): List<BookSearchResult> =
-        when (val outcome = searchBooksWithStatus(query, limit, language)) {
-            is BookSearchOutcome.Success -> outcome.results
-            else -> emptyList()
-        }
+    fun hasApiKey(): Boolean = apiKeyProvider().isNotBlank()
 
     override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String): BookSearchOutcome {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return BookSearchOutcome.Success(emptyList())
+        if (!hasApiKey()) return BookSearchOutcome.Failed
         val url = buildUrl(q = trimmed, limit = limit.coerceIn(1, 20), language = language)
         val root = http.getJsonObject(url) ?: return BookSearchOutcome.Failed
         return BookSearchOutcome.Success(parseVolumes(root))
@@ -36,13 +32,14 @@ class GoogleBooksClient(
 
     override suspend fun searchBySubject(subject: String, limit: Int, language: String): List<BookSearchResult> {
         val clean = subject.trim()
-        if (clean.isEmpty()) return emptyList()
+        if (clean.isEmpty() || !hasApiKey()) return emptyList()
         val url = buildUrl(q = "subject:\"$clean\"", limit = limit.coerceIn(1, 20), language = language)
         val root = http.getJsonObject(url) ?: return emptyList()
         return parseVolumes(root)
     }
 
     override suspend fun findCoverUrl(title: String, author: String, isbn: String): String? {
+        if (!hasApiKey()) return null
         if (isbn.isNotBlank()) {
             val byIsbn = lookupByIsbn(isbn)
             if (byIsbn != null && byIsbn.coverUrl.isNotBlank()) return byIsbn.coverUrl
@@ -63,21 +60,10 @@ class GoogleBooksClient(
         }?.coverUrl
     }
 
-    override suspend fun enrichBook(book: Book): BookSearchResult? {
-        if (book.isbn.isNotBlank()) {
-            val byIsbn = lookupByIsbn(book.isbn)
-            if (byIsbn != null) return byIsbn
-        }
-        val results = searchBooks("${book.title} ${book.author}", limit = 5, language = book.language)
-        return results.firstOrNull {
-            BookTextMatcher.isSameWorkTitle(book.title, it.title) &&
-                BookTextMatcher.isSameAuthor(book.author, it.author)
-        }
-    }
-
     suspend fun lookupByIsbn(isbn: String): BookSearchResult? {
-        val clean = isbn.filter { it in '0'..'9' || it == 'X' || it == 'x' }.uppercase()
-        if (clean.length != 10 && clean.length != 13) return null
+        if (!hasApiKey()) return null
+        val clean = BookTextMatcher.cleanIsbn(isbn)
+        if (clean.isEmpty()) return null
         val url = buildUrl(q = "isbn:$clean", limit = 3, language = "")
         val root = http.getJsonObject(url) ?: return null
         return parseVolumes(root).firstOrNull()
@@ -89,6 +75,7 @@ class GoogleBooksClient(
         workKey: String,
         targetLanguage: String,
     ): LocalizedEdition? {
+        if (!hasApiKey()) return null
         val lang = targetLanguage.lowercase().take(2)
         val q = listOf(title, author).filter { it.isNotBlank() }.joinToString(" ")
         if (q.isBlank()) return null
@@ -111,7 +98,7 @@ class GoogleBooksClient(
     suspend fun validateApiKey(candidateKey: String): Boolean {
         val trimmed = candidateKey.trim()
         if (trimmed.isEmpty()) return false
-        val url = "$BASE_URL?q=dune&maxResults=1&fields=items(volumeInfo(title))&key=${HttpJsonClient.encodeQuery(trimmed)}"
+        val url = "$BASE_URL?q=book&maxResults=1&fields=items(volumeInfo(title))&key=${HttpJsonClient.encodeQuery(trimmed)}"
         val root = http.getJsonObject(url) ?: return false
         return root.arr("items")?.isNotEmpty() == true
     }
@@ -193,6 +180,6 @@ class GoogleBooksClient(
         const val SOURCE_LABEL = "Google Books"
         private const val BASE_URL = "https://www.googleapis.com/books/v1/volumes"
         private const val VOLUME_FIELDS =
-            "items(volumeInfo(title,authors,publishedDate,industryIdentifiers,categories,imageLinks,language,previewLink))"
+            "items(volumeInfo(title,authors,publishedDate,industryIdentifiers,categories,imageLinks,language))"
     }
 }

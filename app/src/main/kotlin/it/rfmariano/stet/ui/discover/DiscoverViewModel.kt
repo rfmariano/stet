@@ -29,16 +29,22 @@ import it.rfmariano.stet.model.ReadingStatus
 import it.rfmariano.stet.model.TasteProfile
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,7 +62,6 @@ data class DiscoverUiState(
     val tasteProfile: TasteProfile = TasteProfile(),
     val recommendations: List<DiscoveryRecommendation> = emptyList(),
     val liveDiscoveryEnabled: Boolean = true,
-    val readCount: Int = 0,
 )
 
 private data class SharedScoringBundle(
@@ -90,6 +95,8 @@ class DiscoverViewModel(
     private val matchCache = ConcurrentHashMap<String, Int>()
     private val _selectedFilter = MutableStateFlow(DiscoveryFilter.ALL)
     private val _isRefreshingLive = MutableStateFlow(false)
+    private val resolvingPreview = AtomicBoolean(false)
+    private var readingPlanJob: Job? = null
 
     private val _planConfig = MutableStateFlow(ReadingPlanConfig())
     val planConfig: StateFlow<ReadingPlanConfig> = _planConfig.asStateFlow()
@@ -103,17 +110,18 @@ class DiscoverViewModel(
         repository.snapshot
             .map { Triple(it.books, it.comparisons, it.dismissedRecommendations to it.cachedDiscovery) }
             .distinctUntilChanged(),
-        graphStore.state,
+        graphStore.state.onStart { graphStore.ensureLoaded() },
     ) { (books, comparisons, discPair), graphState ->
         val (dismissals, cached) = discPair
         val graph = (graphState as? TasteGraphState.Ready)?.graph
 
         val matched = if (graph != null) {
+            if (matchCache.size > 4096) matchCache.clear()
             val map = HashMap<String, Int>(books.size * 2)
             for (b in books) {
                 val metaKey = "${b.id}|${b.title}|${b.author}|${b.isbn}|${b.workKey}"
                 val idx = matchCache.getOrPut(metaKey) { graph.matchBook(b) }
-                if (idx >= 0) map[b.id] = idx
+                map[b.id] = idx
             }
             map
         } else {
@@ -140,7 +148,7 @@ class DiscoverViewModel(
         .flowOn(computeDispatcher)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Lazily,
+            started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = null,
         )
 
@@ -193,11 +201,7 @@ class DiscoverViewModel(
             seriesGuard = bundle.seriesGuard,
         )
 
-        val combined = if (filteredCache.isNotEmpty() && filter == DiscoveryFilter.ALL) {
-            val existingIds = filteredCache.map { it.id }.toHashSet()
-            val merged = filteredCache + graphPicks.filter { it.id !in existingIds }
-            DiversityReranker.selectDiverse(merged, limit = 24)
-        } else if (filteredCache.size >= 8) {
+        val combined = if (filteredCache.size >= 8 && filter != DiscoveryFilter.ALL) {
             DiversityReranker.selectDiverse(filteredCache, limit = 24)
         } else {
             val existingIds = filteredCache.map { it.id }.toHashSet()
@@ -212,7 +216,6 @@ class DiscoverViewModel(
             tasteProfile = bundle.tasteProfile,
             recommendations = combined,
             liveDiscoveryEnabled = liveEnabled,
-            readCount = bundle.books.count { it.status == ReadingStatus.READ },
         )
     }
         .flowOn(computeDispatcher)
@@ -227,17 +230,19 @@ class DiscoverViewModel(
     }
 
     fun refreshLiveDiscovery(onResult: (LiveRefreshOutcome) -> Unit = {}) {
-        val bundle = sharedBundle.value ?: return
         if (_isRefreshingLive.value) return
-        if (repository.snapshot.value.settings.searchSource == BookSourcePreference.NONE) {
+        val settings = repository.snapshot.value.settings
+        if (settings.searchSource == BookSourcePreference.NONE || !settings.liveDiscoveryEnabled) {
             onResult(LiveRefreshOutcome.OFFLINE_ONLY)
             return
         }
         viewModelScope.launch {
             _isRefreshingLive.value = true
             try {
+                graphStore.ensureLoaded()
+                val bundle = sharedBundle.value ?: sharedBundle.filterNotNull().first()
                 val topTags = bundle.tasteProfile.topThemes.map { it.tag }
-                val refreshed = DiscoveryEngine.refreshLiveDiscovery(
+                val refreshResult = DiscoveryEngine.refreshLiveDiscoveryWithStatus(
                     books = bundle.books,
                     graph = bundle.graph,
                     cfResult = bundle.cfResult,
@@ -247,8 +252,8 @@ class DiscoverViewModel(
                     source = discoverySource,
                     limit = 24,
                 )
-                if (refreshed.isNotEmpty()) {
-                    repository.updateCachedDiscovery(refreshed)
+                if (refreshResult.remoteUpdated && refreshResult.recommendations.isNotEmpty()) {
+                    repository.updateCachedDiscovery(refreshResult.recommendations)
                     onResult(LiveRefreshOutcome.UPDATED)
                 } else {
                     onResult(LiveRefreshOutcome.FAILED)
@@ -295,28 +300,40 @@ class DiscoverViewModel(
             onResolved(rec.playBooksPreviewUrl)
             return
         }
+        if (!resolvingPreview.compareAndSet(false, true)) return
         viewModelScope.launch {
-            val url = previewResolver.resolvePreviewUrl(
-                title = rec.title,
-                author = rec.author,
-                isbn = rec.isbn,
-                language = rec.language,
-            )
-            onResolved(url)
+            try {
+                val url = previewResolver.resolvePreviewUrl(
+                    title = rec.title,
+                    author = rec.author,
+                    isbn = rec.isbn,
+                    language = rec.language,
+                )
+                onResolved(url)
+            } finally {
+                resolvingPreview.set(false)
+            }
         }
     }
 
     fun updatePlanConfig(transform: (ReadingPlanConfig) -> ReadingPlanConfig) {
         _planConfig.value = transform(_planConfig.value)
-        regenerateReadingPlan(incrementSeed = false)
+        regenerateReadingPlan(incrementSeed = false, debounceMs = 120L)
     }
 
-    fun regenerateReadingPlan(incrementSeed: Boolean = true) {
-        val bundle = sharedBundle.value ?: return
+    fun regenerateReadingPlan(incrementSeed: Boolean = true, debounceMs: Long = 0L) {
         if (incrementSeed) planSeedCounter++
         val seed = planSeedCounter
         val config = _planConfig.value
-        viewModelScope.launch {
+        readingPlanJob?.cancel()
+        readingPlanJob = viewModelScope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            graphStore.ensureLoaded()
+            val bundle = sharedBundle.value?.takeIf {
+                it.graph != null || graphStore.state.value is TasteGraphState.Unavailable
+            } ?: sharedBundle.filterNotNull().first {
+                it.graph != null || graphStore.state.value is TasteGraphState.Unavailable
+            }
             val plan = withContext(computeDispatcher) {
                 ReadingPlanBuilder.buildPlan(
                     config = config,
@@ -334,25 +351,22 @@ class DiscoverViewModel(
 
     fun savePlanItemsToTbr(items: List<ReadingPlanItem>, onDone: (Int) -> Unit = {}) {
         viewModelScope.launch {
-            var count = 0
-            for (item in items) {
-                if (item.isFromTbr) continue
-                repository.addBook(
-                    Book(
-                        id = UUID.randomUUID().toString(),
-                        title = item.title,
-                        author = item.author,
-                        isbn = item.isbn,
-                        status = ReadingStatus.TO_READ,
-                        firstPublishYear = item.firstPublishYear,
-                        tags = item.tags,
-                        coverUrlOverride = item.coverUrl,
-                        addedAtEpochMs = System.currentTimeMillis(),
-                    ),
+            val now = System.currentTimeMillis()
+            val toAdd = items.filterNot { it.isFromTbr }.mapIndexed { idx, item ->
+                Book(
+                    id = UUID.randomUUID().toString(),
+                    title = item.title,
+                    author = item.author,
+                    isbn = item.isbn,
+                    status = ReadingStatus.TO_READ,
+                    firstPublishYear = item.firstPublishYear,
+                    tags = item.tags,
+                    coverUrlOverride = item.coverUrl,
+                    addedAtEpochMs = now - idx,
                 )
-                count++
             }
-            onDone(count)
+            val addedCount = repository.addBooks(toAdd)
+            onDone(addedCount)
         }
     }
 }

@@ -6,7 +6,7 @@ Build a shelf that reflects your taste
 • Compare books head-to-head with Glicko pairwise duels
 • Place newly finished books in seconds using binary-search Quick Place
 • Filter by Read, Currently Reading, To Read, or Did Not Finish
-• Import your reading history directly from StoryGraph CSV exports
+• Import your reading history directly from StoryGraph CSV exports, and export/restore JSON library backups
 
 Discover what to read next — privately
 • Explore your Taste DNA: favorite themes, authors, and dislikes
@@ -15,4 +15,4 @@ Discover what to read next — privately
 • Search covers, localized editions, and Google Play Books previews across Open Library, Apple Books, and Google Books
 
 Private by design
-Your library, rankings, and notes stay on your device with no account or tracking. Network access is used only for optional live search, covers, and previews.
+Your library, rankings, and notes stay on your device with no account or tracking. Network access is used only for optional live search, covers, and previews (or set sources to Offline only in Settings).

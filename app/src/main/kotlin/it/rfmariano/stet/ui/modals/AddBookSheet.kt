@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -16,20 +17,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,12 +47,19 @@ import it.rfmariano.stet.R
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.ReadingStatus
 import it.rfmariano.stet.ui.components.SheetActionFooter
+import it.rfmariano.stet.ui.components.groupedItemShape
+import it.rfmariano.stet.ui.components.readingStatusLabelRes
 import it.rfmariano.stet.ui.shelf.OnlineSearchStatus
+import it.rfmariano.stet.ui.theme.StetIcons
 
 /**
  * Add Book modal sheet using `rememberSaveable` for all fields so device rotation preserves input.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+)
 @Composable
 fun AddBookSheet(
     searchResults: List<BookSearchResult>,
@@ -71,14 +79,19 @@ fun AddBookSheet(
     var tagsCsv by rememberSaveable { mutableStateOf("") }
     var status by rememberSaveable { mutableStateOf(ReadingStatus.READ) }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
@@ -99,10 +112,13 @@ fun AddBookSheet(
                 keyboardActions = KeyboardActions(onSearch = { onSearchOnline(searchQuery) }),
                 trailingIcon = {
                     if (isSearching) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        LoadingIndicator(modifier = Modifier.size(22.dp))
                     } else {
                         IconButton(onClick = { onSearchOnline(searchQuery) }) {
-                            Icon(Icons.Rounded.Search, contentDescription = null)
+                            Icon(
+                                imageVector = StetIcons.Search,
+                                contentDescription = stringResource(R.string.cd_search),
+                            )
                         }
                     }
                 },
@@ -135,8 +151,9 @@ fun AddBookSheet(
             }
 
             if (searchResults.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    searchResults.take(5).forEach { result ->
+                val topResults = searchResults.take(5)
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    topResults.forEachIndexed { idx, result ->
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -149,7 +166,7 @@ fun AddBookSheet(
                                     year = result.firstPublishYear
                                     tagsCsv = result.tags.joinToString(",")
                                 },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = groupedItemShape(index = idx, count = topResults.size, outerRadius = 16.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                         ) {
                             Row(
@@ -189,7 +206,13 @@ fun AddBookSheet(
             Spacer(Modifier.height(2.dp))
             OutlinedTextField(
                 value = title,
-                onValueChange = { title = it },
+                onValueChange = {
+                    title = it
+                    coverUrl = ""
+                    workKey = ""
+                    year = 0
+                    tagsCsv = ""
+                },
                 label = { Text(stringResource(R.string.modal_add_title_label)) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -197,7 +220,13 @@ fun AddBookSheet(
             )
             OutlinedTextField(
                 value = author,
-                onValueChange = { author = it },
+                onValueChange = {
+                    author = it
+                    coverUrl = ""
+                    workKey = ""
+                    year = 0
+                    tagsCsv = ""
+                },
                 label = { Text(stringResource(R.string.modal_add_author_label)) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -220,18 +249,7 @@ fun AddBookSheet(
                     FilterChip(
                         selected = status == st,
                         onClick = { status = st },
-                        label = {
-                            Text(
-                                stringResource(
-                                    when (st) {
-                                        ReadingStatus.READ -> R.string.status_read
-                                        ReadingStatus.CURRENTLY_READING -> R.string.status_reading
-                                        ReadingStatus.TO_READ -> R.string.status_to_read
-                                        ReadingStatus.DID_NOT_FINISH -> R.string.status_dnf
-                                    },
-                                ),
-                            )
-                        },
+                        label = { Text(stringResource(readingStatusLabelRes(st))) },
                     )
                 }
             }

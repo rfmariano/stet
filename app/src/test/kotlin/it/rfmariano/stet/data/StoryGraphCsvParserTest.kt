@@ -59,4 +59,23 @@ class StoryGraphCsvParserTest {
         assertEquals(1500.0, dnf.rating, 0.01)
         assertEquals(350.0, dnf.ratingDeviation, 0.01)
     }
+
+    @Test
+    fun parse_handlesMidFieldQuotesCommaRatingsDatesAndRejectsNonIsbnUids() {
+        val trickyCsv = listOf(
+            "Title,Authors,ISBN/UID,Read Status,Last Date Read,Star Rating,Review",
+            "6\" Edition Guide,Author One,uid-x-123456789,read,2025/4/9,\"4,5\",\"Line 1\"\"quoted\"\".\"",
+            "Second Book,Author Two,9780441172719,read,2025/12/1,5.0,Clean review",
+        ).joinToString("\r\n")
+
+        val result = StoryGraphCsvParser.parse(trickyCsv)
+        assertEquals(2, result.rows.size)
+        assertEquals("""6" Edition Guide""", result.rows[0].title)
+        assertEquals("", result.rows[0].isbn)
+        assertEquals("2025-04-09", result.rows[0].lastDateRead)
+        assertEquals(4.5, result.rows[0].starRating ?: 0.0, 0.001)
+        assertEquals("Second Book", result.rows[1].title)
+        assertEquals("9780441172719", result.rows[1].isbn)
+        assertEquals("2025-12-01", result.rows[1].lastDateRead)
+    }
 }

@@ -15,7 +15,7 @@ data class LanguageProfile(
 object LanguageDetector {
 
     private val ITALIAN_WORDS = setOf(
-        "il", "lo", "la", "gli", "delle", "degli", "della", "dello", "nella", "nelle",
+        "il", "lo", "la", "gli", "una", "delle", "degli", "della", "dello", "nella", "nelle",
         "storia", "vita", "mondo", "tempo", "notte", "uomo", "donna", "senza", "verso",
         "libro", "romanzo", "ragazzo", "ragazza", "citta", "giorno", "cuore",
     )
@@ -30,6 +30,10 @@ object LanguageDetector {
     private val GERMAN_WORDS = setOf(
         "der", "die", "das", "ein", "eine", "und", "von", "mit", "uber", "geschichte",
         "welt", "zeit", "nacht", "mann", "frau", "buch", "roman",
+    )
+    private val PORTUGUESE_WORDS = setOf(
+        "os", "as", "um", "uma", "dos", "das", "para", "com", "sobre", "historia",
+        "vida", "mundo", "tempo", "noite", "homem", "mulher", "cidade", "coracao", "livro", "romance",
     )
     private val ENGLISH_WORDS = setOf(
         "the", "and", "of", "in", "to", "for", "with", "from", "book", "story", "life",
@@ -65,10 +69,11 @@ object LanguageDetector {
     fun detectLanguageFromText(text: String): String {
         if (text.isBlank()) return ""
         val lower = text.lowercase()
-        // Strong diacritic cues
+        // Unambiguous single-language diacritic cues
         if ('ñ' in lower || '¿' in lower || '¡' in lower) return "es"
-        if ('ß' in lower || 'ä' in lower || 'ö' in lower || 'ü' in lower) return "de"
-        if ('ç' in lower || 'œ' in lower || 'ê' in lower || 'î' in lower) return "fr"
+        if ('ß' in lower) return "de"
+        if ('ã' in lower || 'õ' in lower) return "pt"
+        if ('œ' in lower || 'ê' in lower || 'î' in lower) return "fr"
 
         val words = BookTextMatcher.normalizeSpaceLower(text).split(' ')
         if (words.isEmpty()) return ""
@@ -77,18 +82,33 @@ object LanguageDetector {
         var es = 0
         var fr = 0
         var de = 0
+        var pt = 0
         for (w in words) {
             if (w in ENGLISH_WORDS) en++
             if (w in ITALIAN_WORDS) it++
             if (w in SPANISH_WORDS) es++
             if (w in FRENCH_WORDS) fr++
             if (w in GERMAN_WORDS) de++
+            if (w in PORTUGUESE_WORDS) pt++
         }
-        // Check Italian accented finals
-        if (lower.contains("à") || lower.contains("è") || lower.contains("ì") || lower.contains("ò") || lower.contains("ù")) {
+        // Weighted shared-diacritic cues (avoid hard-returning wrong languages)
+        if ('ä' in lower || 'ö' in lower) de += 2
+        if ('ü' in lower) {
+            de += 1
+            es += 1
+        }
+        if ('ç' in lower) {
+            fr += 1
+            pt += 1
+        }
+        if ('à' in lower || 'è' in lower || 'ù' in lower) {
             it += 1
+            fr += 1
         }
-        val best = listOf("en" to en, "it" to it, "es" to es, "fr" to fr, "de" to de).maxBy { it.second }
+        if ('ì' in lower || 'ò' in lower) {
+            it += 2
+        }
+        val best = listOf("en" to en, "it" to it, "es" to es, "fr" to fr, "de" to de, "pt" to pt).maxBy { it.second }
         return if (best.second > 0) best.first else ""
     }
 

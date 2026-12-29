@@ -3,6 +3,7 @@ package it.rfmariano.stet.ui.shelf
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,23 +18,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumFloatingActionButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +43,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,8 +55,12 @@ import it.rfmariano.stet.model.ShelfSort
 import it.rfmariano.stet.ui.components.BookCoverArt
 import it.rfmariano.stet.ui.components.EditorialTierBadge
 import it.rfmariano.stet.ui.components.ReadingStatusBadge
+import it.rfmariano.stet.ui.components.groupedItemShape
+import it.rfmariano.stet.ui.components.readingStatusLabelRes
+import it.rfmariano.stet.ui.theme.StetIcons
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ShelfScreen(
     uiState: ShelfUiState,
@@ -70,10 +75,12 @@ fun ShelfScreen(
 ) {
     var searchText by rememberSaveable { mutableStateOf(uiState.searchQuery) }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val compactHeight = maxHeight < 480.dp
         Column(modifier = Modifier.fillMaxSize()) {
             ShelfHeader(
                 sort = uiState.sort,
+                showSort = uiState.isLoaded && uiState.totalBookCount > 0,
                 onSortChange = onSortChange,
                 onOpenSettings = onOpenSettings,
             )
@@ -83,7 +90,7 @@ fun ShelfScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator()
+                    ContainedLoadingIndicator()
                 }
             } else if (uiState.totalBookCount == 0) {
                 EmptyLibraryView(
@@ -97,9 +104,9 @@ fun ShelfScreen(
                         start = 16.dp,
                         end = 16.dp,
                         top = 4.dp,
-                        bottom = 88.dp,
+                        bottom = if (compactHeight) 92.dp else 120.dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     item(key = "search") {
                         OutlinedTextField(
@@ -109,7 +116,7 @@ fun ShelfScreen(
                                 onSearchQueryChange(next)
                             },
                             placeholder = { Text(stringResource(R.string.shelf_search_hint)) },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            leadingIcon = { Icon(StetIcons.Search, contentDescription = null) },
                             trailingIcon = {
                                 if (searchText.isNotEmpty()) {
                                     IconButton(
@@ -119,15 +126,17 @@ fun ShelfScreen(
                                         },
                                     ) {
                                         Icon(
-                                            Icons.Rounded.Close,
+                                            StetIcons.Close,
                                             contentDescription = stringResource(R.string.cd_clear_search),
                                         )
                                     }
                                 }
                             },
                             singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 7.dp),
                         )
                     }
 
@@ -137,6 +146,7 @@ fun ShelfScreen(
                             counts = uiState.statusCounts,
                             total = uiState.totalBookCount,
                             onSelect = onStatusFilterChange,
+                            modifier = Modifier.padding(bottom = 9.dp),
                         )
                     }
 
@@ -145,7 +155,7 @@ fun ShelfScreen(
                             PodiumSection(
                                 podiumBooks = uiState.podiumBooks,
                                 onBookClick = onBookClick,
-                                modifier = Modifier.padding(vertical = 4.dp),
+                                modifier = Modifier.padding(bottom = 13.dp),
                             )
                         }
                     }
@@ -160,12 +170,14 @@ fun ShelfScreen(
                             )
                         }
                     } else if (uiState.filteredItems.isNotEmpty()) {
-                        items(
+                        val rowCount = uiState.filteredItems.size
+                        itemsIndexed(
                             items = uiState.filteredItems,
-                            key = { it.book.id },
-                        ) { item ->
+                            key = { _, item -> item.book.id },
+                        ) { index, item ->
                             ShelfBookRow(
                                 item = item,
+                                shape = groupedItemShape(index = index, count = rowCount),
                                 onClick = { onBookClick(item.book.id) },
                             )
                         }
@@ -175,18 +187,35 @@ fun ShelfScreen(
         }
 
         if (uiState.isLoaded && uiState.totalBookCount > 0) {
-            FloatingActionButton(
-                onClick = onOpenAddBookSheet,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.cd_add_book),
-                )
+            if (compactHeight) {
+                FloatingActionButton(
+                    onClick = onOpenAddBookSheet,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp),
+                ) {
+                    Icon(
+                        imageVector = StetIcons.Add,
+                        contentDescription = stringResource(R.string.cd_add_book),
+                    )
+                }
+            } else {
+                MediumFloatingActionButton(
+                    onClick = onOpenAddBookSheet,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp),
+                ) {
+                    Icon(
+                        imageVector = StetIcons.Add,
+                        contentDescription = stringResource(R.string.cd_add_book),
+                        modifier = Modifier.size(FloatingActionButtonDefaults.MediumIconSize),
+                    )
+                }
             }
         }
     }
@@ -195,6 +224,7 @@ fun ShelfScreen(
 @Composable
 private fun ShelfHeader(
     sort: ShelfSort,
+    showSort: Boolean,
     onSortChange: (ShelfSort) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -212,33 +242,38 @@ private fun ShelfHeader(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        Box {
-            IconButton(onClick = { sortMenuOpen = true }) {
-                Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null)
-            }
-            DropdownMenu(
-                expanded = sortMenuOpen,
-                onDismissRequest = { sortMenuOpen = false },
-            ) {
-                ShelfSort.entries.forEach { option ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = stringResource(sortLabelRes(option)),
-                                fontWeight = if (option == sort) FontWeight.Bold else FontWeight.Normal,
-                            )
-                        },
-                        onClick = {
-                            sortMenuOpen = false
-                            onSortChange(option)
-                        },
+        if (showSort) {
+            Box {
+                IconButton(onClick = { sortMenuOpen = true }) {
+                    Icon(
+                        imageVector = StetIcons.Sort,
+                        contentDescription = stringResource(R.string.cd_sort),
                     )
+                }
+                DropdownMenu(
+                    expanded = sortMenuOpen,
+                    onDismissRequest = { sortMenuOpen = false },
+                ) {
+                    ShelfSort.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(sortLabelRes(option)),
+                                    fontWeight = if (option == sort) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            },
+                            onClick = {
+                                sortMenuOpen = false
+                                onSortChange(option)
+                            },
+                        )
+                    }
                 }
             }
         }
         IconButton(onClick = onOpenSettings) {
             Icon(
-                imageVector = Icons.Rounded.Settings,
+                imageVector = StetIcons.Settings,
                 contentDescription = stringResource(R.string.cd_settings),
             )
         }
@@ -251,45 +286,24 @@ private fun StatusFilterRow(
     counts: Map<ReadingStatus, Int>,
     total: Int,
     onSelect: (ReadingStatus?) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     LazyRow(
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
+        item(key = "ALL") {
             FilterChip(
                 selected = selected == null,
                 onClick = { onSelect(null) },
                 label = { Text("${stringResource(R.string.status_all)} ($total)") },
             )
         }
-        item {
+        items(items = ReadingStatus.entries, key = { it.name }) { status ->
             FilterChip(
-                selected = selected == ReadingStatus.READ,
-                onClick = { onSelect(ReadingStatus.READ) },
-                label = { Text("${stringResource(R.string.status_read)} (${counts[ReadingStatus.READ] ?: 0})") },
-            )
-        }
-        item {
-            FilterChip(
-                selected = selected == ReadingStatus.CURRENTLY_READING,
-                onClick = { onSelect(ReadingStatus.CURRENTLY_READING) },
-                label = {
-                    Text("${stringResource(R.string.status_reading)} (${counts[ReadingStatus.CURRENTLY_READING] ?: 0})")
-                },
-            )
-        }
-        item {
-            FilterChip(
-                selected = selected == ReadingStatus.TO_READ,
-                onClick = { onSelect(ReadingStatus.TO_READ) },
-                label = { Text("${stringResource(R.string.status_to_read)} (${counts[ReadingStatus.TO_READ] ?: 0})") },
-            )
-        }
-        item {
-            FilterChip(
-                selected = selected == ReadingStatus.DID_NOT_FINISH,
-                onClick = { onSelect(ReadingStatus.DID_NOT_FINISH) },
-                label = { Text("${stringResource(R.string.status_dnf)} (${counts[ReadingStatus.DID_NOT_FINISH] ?: 0})") },
+                selected = selected == status,
+                onClick = { onSelect(status) },
+                label = { Text("${stringResource(readingStatusLabelRes(status))} (${counts[status] ?: 0})") },
             )
         }
     }
@@ -298,6 +312,7 @@ private fun StatusFilterRow(
 @Composable
 private fun ShelfBookRow(
     item: RankedShelfItem,
+    shape: Shape,
     onClick: () -> Unit,
 ) {
     val book = item.book
@@ -305,7 +320,7 @@ private fun ShelfBookRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
@@ -313,7 +328,7 @@ private fun ShelfBookRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BookCoverArt(
@@ -354,7 +369,11 @@ private fun ShelfBookRow(
                     }
                     if (book.comparisonCount > 0) {
                         Text(
-                            text = stringResource(R.string.shelf_duels_count, book.comparisonCount),
+                            text = pluralStringResource(
+                                R.plurals.shelf_duels_count,
+                                book.comparisonCount,
+                                book.comparisonCount,
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -364,17 +383,21 @@ private fun ShelfBookRow(
             if (item.rank != null) {
                 Column(
                     horizontalAlignment = Alignment.End,
-                    modifier = Modifier.padding(start = 8.dp),
+                    modifier = Modifier.padding(start = 10.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.shelf_rank_badge, item.rank),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
                         text = "${book.rating.roundToInt()}",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

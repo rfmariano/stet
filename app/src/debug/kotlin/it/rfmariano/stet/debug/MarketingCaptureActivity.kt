@@ -1,6 +1,5 @@
 package it.rfmariano.stet.debug
 
-import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
@@ -8,6 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.lifecycleScope
 import it.rfmariano.stet.StetApp
 import it.rfmariano.stet.data.BookRepository
@@ -36,17 +38,15 @@ import java.util.Locale
  */
 class MarketingCaptureActivity : ComponentActivity() {
 
-    override fun attachBaseContext(newBase: Context) {
-        val localeTag = intent?.getStringExtra("locale") ?: "en"
-        val locale = Locale.forLanguageTag(localeTag)
-        Locale.setDefault(locale)
-        val config = Configuration(newBase.resources.configuration)
-        config.setLocale(locale)
-        super.attachBaseContext(newBase.createConfigurationContext(config))
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val localeTag = intent?.getStringExtra("locale")?.takeIf { it.isNotBlank() } ?: "en"
+        val locale = Locale.forLanguageTag(localeTag)
+        val localizedConfig = Configuration(resources.configuration).apply {
+            setLocale(locale)
+        }
+        val localizedContext = createConfigurationContext(localizedConfig)
 
         val themeArg = intent.getStringExtra("theme")?.lowercase() ?: "light"
         val scenario = intent.getStringExtra("scenario")?.lowercase() ?: "shelf"
@@ -61,7 +61,12 @@ class MarketingCaptureActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
 
         val appContainer = (application as StetApp).container
-        val demoSnapshot = StarterShelfSeed.createDemoSnapshot().let { snap ->
+        val baseSnapshot = if (scenario == "empty") {
+            LibrarySnapshot()
+        } else {
+            StarterShelfSeed.createDemoSnapshot()
+        }
+        val demoSnapshot = baseSnapshot.let { snap ->
             snap.copy(settings = snap.settings.copy(themeMode = themeMode, dynamicColor = false))
         }
         val ephemeralRepo = BookRepository(
@@ -93,17 +98,22 @@ class MarketingCaptureActivity : ComponentActivity() {
         }
 
         setContent {
-            StetTheme(themeMode = themeMode, dynamicColor = false) {
-                StetNavHost(
-                    shelfViewModel = shelfVm,
-                    duelViewModel = duelVm,
-                    discoverViewModel = discoverVm,
-                    detailViewModel = detailVm,
-                    settingsViewModel = settingsVm,
-                    initialTab = initialTab,
-                    initialDestination = initialDest,
-                    openPlanSheetInitially = openPlan,
-                )
+            CompositionLocalProvider(
+                LocalResources provides localizedContext.resources,
+                LocalConfiguration provides localizedConfig,
+            ) {
+                StetTheme(themeMode = themeMode, dynamicColor = false) {
+                    StetNavHost(
+                        shelfViewModel = shelfVm,
+                        duelViewModel = duelVm,
+                        discoverViewModel = discoverVm,
+                        detailViewModel = detailVm,
+                        settingsViewModel = settingsVm,
+                        initialTab = initialTab,
+                        initialDestination = initialDest,
+                        openPlanSheetInitially = openPlan,
+                    )
+                }
             }
         }
     }

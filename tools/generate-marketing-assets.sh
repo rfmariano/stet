@@ -6,6 +6,11 @@ DEVICE="${ANDROID_SERIAL:-}"
 COMPOSE_ONLY=false
 LOCALES="en it es"
 ALLOW_EMULATOR=false
+USE_APKSIM=false
+APKSIM_INSTANCE="stet-marketing"
+APKSIM_FRESH=false
+APKSIM_SKIP_WARMUP=false
+APKSIM_PID=""
 
 while (($#)); do
     case "$1" in
@@ -25,6 +30,22 @@ while (($#)); do
             ALLOW_EMULATOR=true
             shift
             ;;
+        --apksim)
+            USE_APKSIM=true
+            shift
+            ;;
+        --apksim-instance)
+            APKSIM_INSTANCE="${2:?Missing instance name after --apksim-instance}"
+            shift 2
+            ;;
+        --fresh)
+            APKSIM_FRESH=true
+            shift
+            ;;
+        --skip-warmup)
+            APKSIM_SKIP_WARMUP=true
+            shift
+            ;;
         *)
             echo "Unknown argument: $1" >&2
             exit 2
@@ -38,26 +59,45 @@ if [[ ! -x "$PYTHON_BIN" ]]; then
 fi
 
 if [[ "$COMPOSE_ONLY" != true ]]; then
-    for command in adb android; do
-        command -v "$command" >/dev/null || {
-            echo "Missing required command: $command" >&2
+    if [[ "$USE_APKSIM" == true ]]; then
+        command -v android >/dev/null || {
+            echo "Missing required command: android" >&2
             exit 1
         }
-    done
+    else
+        for command in adb android; do
+            command -v "$command" >/dev/null || {
+                echo "Missing required command: $command" >&2
+                exit 1
+            }
+        done
+    fi
 fi
 
-if [[ "$COMPOSE_ONLY" != true && -z "$DEVICE" ]]; then
+if [[ "$COMPOSE_ONLY" != true && "$USE_APKSIM" != true && -z "$DEVICE" ]]; then
     if [[ "$ALLOW_EMULATOR" == true ]]; then
         mapfile -t DEVICES < <(adb devices -l | awk '$2 == "device" { print $1 }')
     else
         mapfile -t DEVICES < <(adb devices -l | awk '$2 == "device" && $1 !~ /^emulator-/ { print $1 }')
     fi
     if ((${#DEVICES[@]} != 1)); then
-        echo "Connect exactly one Android device or pass --device SERIAL (or --allow-emulator)." >&2
+        echo "Connect exactly one Android device, pass --device SERIAL (or --allow-emulator), or use --apksim." >&2
         exit 1
     fi
     DEVICE="${DEVICES[0]}"
 fi
+
+cleanup_apksim() {
+    if [[ "$USE_APKSIM" == true ]]; then
+        ANDROID_CLI_APKSIM=1 android apksim -- ctl "$APKSIM_INSTANCE" quit >/dev/null 2>&1 || true
+        if [[ -n "$APKSIM_PID" ]]; then
+            kill "$APKSIM_PID" >/dev/null 2>&1 || true
+            wait "$APKSIM_PID" 2>/dev/null || true
+            APKSIM_PID=""
+        fi
+    fi
+}
+trap cleanup_apksim EXIT
 
 RAW_DIR="$PROJECT_DIR/build/marketing-assets/raw"
 README_DIR="$PROJECT_DIR/docs/assets/readme"
@@ -76,7 +116,14 @@ mkdir -p \
 
 if [[ "$COMPOSE_ONLY" != true ]]; then
     "$PROJECT_DIR/gradlew" :app:assembleDebug
-    adb -s "$DEVICE" install -r "$APK" >/dev/null
+    if [[ "$USE_APKSIM" == true ]]; then
+        if [[ "$APKSIM_FRESH" == true ]]; then
+            ANDROID_CLI_APKSIM=1 android apksim -- reset "$APKSIM_INSTANCE" >/dev/null 2>&1 || true
+        fi
+        ANDROID_CLI_APKSIM=1 android apksim -- install --instance "$APKSIM_INSTANCE" "$APK" >/dev/null
+    else
+        adb -s "$DEVICE" install -r "$APK" >/dev/null
+    fi
 fi
 
 expected_text() {
@@ -104,11 +151,102 @@ expected_text() {
     esac
 }
 
+apksim_settle_seconds() {
+    local scenario="$1"
+    case "$scenario" in
+        settings) echo 2 ;;
+        detail) echo 3 ;;
+        discover|plan) echo 7 ;;
+        *) echo 4 ;;
+    esac
+}
+
+stop_apksim_instance() {
+    ANDROID_CLI_APKSIM=1 android apksim -- ctl "$APKSIM_INSTANCE" quit >/dev/null 2>&1 || true
+    if [[ -n "$APKSIM_PID" ]]; then
+        wait "$APKSIM_PID" 2>/dev/null || true
+        APKSIM_PID=""
+    fi
+    for _ in {1..20}; do
+        if ! ANDROID_CLI_APKSIM=1 android apksim -- ctl "$APKSIM_INSTANCE" ping >/dev/null 2>&1; then
+            break
+        fi
+        sleep 0.25
+    done
+    sleep 0.3
+}
+
+run_apksim_capture() {
+    local locale="$1"
+    local theme="$2"
+    local scenario="$3"
+    local output="${4:-}"
+    local settle="${5:-$(apksim_settle_seconds "$scenario")}"
+    local log_file="$RAW_DIR/.apksim-last.log"
+
+    local attempt
+    for attempt in 1 2; do
+        stop_apksim_instance
+        ANDROID_CLI_APKSIM=1 android apksim -- run it.rfmariano.stet \
+            --headless \
+            --profile phone \
+            --instance "$APKSIM_INSTANCE" \
+            --activity .debug.MarketingCaptureActivity \
+            --timeout 60 \
+            -- \
+            --es locale "$locale" \
+            --es theme "$theme" \
+            --es scenario "$scenario" >"$log_file" 2>&1 &
+        APKSIM_PID=$!
+
+        local ready=false
+        for _ in {1..120}; do
+            if ! kill -0 "$APKSIM_PID" 2>/dev/null; then
+                wait "$APKSIM_PID" 2>/dev/null || true
+                APKSIM_PID=""
+                break
+            fi
+            if grep -Fq "DROIDSIM-RUN idle" "$log_file" 2>/dev/null \
+                && ANDROID_CLI_APKSIM=1 android apksim -- ctl "$APKSIM_INSTANCE" ping >/dev/null 2>&1; then
+                ready=true
+                break
+            fi
+            sleep 0.25
+        done
+
+        if [[ "$ready" == true ]]; then
+            sleep "$settle"
+            if [[ -n "$output" ]]; then
+                ANDROID_CLI_APKSIM=1 android apksim -- screenshot "$APKSIM_INSTANCE" "$output" >/dev/null
+            fi
+            stop_apksim_instance
+            return 0
+        fi
+
+        stop_apksim_instance
+        if ((attempt == 1)); then
+            echo "Retrying apksim capture for $locale/$theme/$scenario..." >&2
+            sleep 1
+        fi
+    done
+
+    echo "Failed apksim capture for $locale/$theme/$scenario. Last log lines:" >&2
+    tail -n 30 "$log_file" >&2 || true
+    exit 1
+}
+
 capture() {
     local locale="$1"
     local theme="$2"
     local scenario="$3"
     local output="$RAW_DIR/${locale}-${scenario}-${theme}.png"
+
+    if [[ "$USE_APKSIM" == true ]]; then
+        echo "Capturing (apksim): ${locale}/${theme}/${scenario}"
+        run_apksim_capture "$locale" "$theme" "$scenario" "$output"
+        return
+    fi
+
     local expected
     expected="$(expected_text "$locale" "$scenario")"
 
@@ -139,6 +277,13 @@ capture() {
 }
 
 if [[ "$COMPOSE_ONLY" != true ]]; then
+    if [[ "$USE_APKSIM" == true && "$APKSIM_SKIP_WARMUP" != true ]]; then
+        echo "Warming up apksim cover cache in instance '$APKSIM_INSTANCE'..."
+        run_apksim_capture "en" "light" "shelf" "" 6
+        run_apksim_capture "en" "light" "duel" "" 5
+        run_apksim_capture "en" "light" "discover" "" 8
+        run_apksim_capture "en" "dark" "plan" "" 8
+    fi
     mapfile -t CAPTURES < <("$PYTHON_BIN" "$PROJECT_DIR/tools/render-marketing-assets.py" --list-captures $LOCALES)
     for entry in "${CAPTURES[@]}"; do
         read -r locale theme scenario <<< "$entry"

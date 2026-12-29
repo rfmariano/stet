@@ -2,6 +2,7 @@ package it.rfmariano.stet.data
 
 import android.content.res.AssetManager
 import it.rfmariano.stet.domain.graph.TasteGraph
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,17 +19,20 @@ sealed interface TasteGraphState {
 }
 
 /**
- * Singleton async loader for Stet's single bundled CC0 taste graph (`stet_taste_graph.fcfg`).
+ * Lazy singleton async loader for Stet's bundled CC0 taste graph (`stet_taste_graph.fcfg`).
+ * Defers GZIP decompression until first access so cold-start shelf/duel sessions pay zero graph RAM/CPU.
  */
 class TasteGraphStore(
     private val assetManager: AssetManager,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    scope: CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher),
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher),
 ) {
+    private val started = AtomicBoolean(false)
     private val _state = MutableStateFlow<TasteGraphState>(TasteGraphState.Loading)
     val state: StateFlow<TasteGraphState> = _state.asStateFlow()
 
-    init {
+    fun ensureLoaded() {
+        if (!started.compareAndSet(false, true)) return
         scope.launch {
             val graph = try {
                 assetManager.open(ASSET_NAME).use { input ->

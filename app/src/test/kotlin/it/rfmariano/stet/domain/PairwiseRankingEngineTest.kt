@@ -70,4 +70,32 @@ class PairwiseRankingEngineTest {
         assertEquals(EditorialTier.GOOD, PairwiseRankingEngine.tierFor(Book("4", "T", "A", rating = 1420.0)))
         assertEquals(EditorialTier.MIXED, PairwiseRankingEngine.tierFor(Book("5", "T", "A", rating = 1320.0)))
     }
+
+    @Test
+    fun quickPlace_tieAtLastAnchorLandsAtPivotRatingNotBelow() {
+        val anchor = Book(id = "a1", title = "Anchor", author = "Author", rating = 1620.0, ratingDeviation = 120.0)
+        val target = Book(id = "t1", title = "Target", author = "Author", rating = 1500.0)
+        val all = listOf(anchor, target)
+        val state = PairwiseRankingEngine.advanceQuickPlace(
+            PairwiseRankingEngine.startQuickPlace(target, all),
+            ComparisonOutcome.TIE,
+        )
+        assertTrue(state.isComplete)
+        val placed = PairwiseRankingEngine.computePlacedRating(state, all.associateBy { it.id })
+        assertEquals(1620.0, placed, 0.001)
+    }
+
+    @Test
+    fun swissMatchmaker_evaluatesAllBooksEvenWhenSortedByNeedReversesInputOrder() {
+        // readBooks[0] has lowest RD so sortedByNeed places it last; skipping (2,3) must still pair with readBooks[0]
+        val b1 = Book(id = "1", title = "Low RD", author = "A", rating = 1500.0, ratingDeviation = 60.0, comparisonCount = 10)
+        val b2 = Book(id = "2", title = "High RD 1", author = "B", rating = 1505.0, ratingDeviation = 340.0, comparisonCount = 0)
+        val b3 = Book(id = "3", title = "High RD 2", author = "C", rating = 1510.0, ratingDeviation = 330.0, comparisonCount = 0)
+
+        val skipped = setOf(PairwiseRankingEngine.canonicalPair("2", "3"))
+        val pair = PairwiseRankingEngine.pickSwissPair(listOf(b1, b2, b3), emptyList(), skipped)
+        assertNotNull(pair)
+        assertTrue(pair!!.first.id == "1" || pair.second.id == "1")
+        assertTrue(PairwiseRankingEngine.canonicalPair(pair.first.id, pair.second.id) != PairwiseRankingEngine.canonicalPair("2", "3"))
+    }
 }

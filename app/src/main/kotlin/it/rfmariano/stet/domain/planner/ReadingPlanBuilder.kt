@@ -59,14 +59,15 @@ object ReadingPlanBuilder {
                 val seriesPos = node?.seriesPosition ?: 0.0
                 if (config.enforceSeriesOrder && !seriesGuard.isAllowed(series, seriesPos)) continue
 
-                val key = "${BookTextMatcher.normalizeDistinctTitleKey(b.title)}|${BookTextMatcher.authorSurname(b.author)}"
+                val key = DiscoveryEngine.canonicalDedupKey(b.title, b.author)
                 if (!seenKeys.add(key)) continue
 
                 val tags = LinkedHashSet<String>()
-                b.tags.forEach { tags.add(it.trim().lowercase().replace(' ', '-')) }
+                b.tags.forEach { tags.add(ThemeTaxonomy.normalizeTag(it)) }
                 if (nodeIdx >= 0 && graph != null) graph.forEachTag(nodeIdx) { tags.add(it) }
                 val isNf = node?.isNonFiction ?: ThemeTaxonomy.inferIsNonFiction(tags, b.title)
                 val year = b.firstPublishYear.takeIf { it != 0 } ?: (node?.firstPublishYear ?: 0)
+                val nextBonus = if (seriesGuard.isNextInstallment(series, seriesPos)) 0.35 else 0.0
                 val cover = b.coverUrlOverride.ifBlank {
                     if (b.isbn.isNotBlank()) "https://covers.openlibrary.org/b/isbn/${b.isbn}-L.jpg?default=false" else ""
                 }
@@ -88,7 +89,7 @@ object ReadingPlanBuilder {
                         tags = tags.toList(),
                         affinityScore = 0.0,
                         reason = entry.reason,
-                    ) to entry.score,
+                    ) to (entry.score + nextBonus),
                 )
             }
         }
@@ -116,7 +117,7 @@ object ReadingPlanBuilder {
 
             for (rec in allGraphPicks) {
                 if (config.enforceSeriesOrder && !seriesGuard.isAllowed(rec.series, rec.seriesPosition)) continue
-                val key = "${BookTextMatcher.normalizeDistinctTitleKey(rec.title)}|${BookTextMatcher.authorSurname(rec.author)}"
+                val key = DiscoveryEngine.canonicalDedupKey(rec.title, rec.author)
                 if (!seenKeys.add(key)) continue
                 rawPool.add(
                     ReadingPlanItem(
@@ -197,16 +198,23 @@ object ReadingPlanBuilder {
             }
         }
 
+        // Reusable scratch structures to avoid 2,250+ collection allocations during SA
+        val authors = HashMap<String, Int>(k * 2)
+        val seriesSet = HashSet<String>(k * 2)
+        val countries = HashSet<String>(k * 2)
+        val eraSet = HashSet<String>(k * 2)
+        val tagSet = HashSet<String>(k * 4)
+
         fun evaluate(indices: IntArray): Double {
             var affinitySum = 0.0
             var fictionCount = 0
             var awardCount = 0
             var tbrCount = 0
-            val authors = HashMap<String, Int>(k * 2)
-            val seriesSet = HashSet<String>(k)
-            val countries = HashSet<String>(k)
-            val eraSet = HashSet<String>(k)
-            val tagSet = HashSet<String>(k * 3)
+            authors.clear()
+            seriesSet.clear()
+            countries.clear()
+            eraSet.clear()
+            tagSet.clear()
             var authorViolation = 0
             var seriesViolation = 0
 
@@ -279,7 +287,7 @@ object ReadingPlanBuilder {
             }
         }
 
-        // Order items smoothly: alternate fiction / non-fiction & sort by affinity
+        // Order chosen items by affinity descending
         val chosen = best.map { poolArray[it] }.sortedByDescending { it.affinityScore }
         return ReadingPlan(
             items = chosen,

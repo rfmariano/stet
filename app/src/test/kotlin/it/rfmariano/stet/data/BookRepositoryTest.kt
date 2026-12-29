@@ -245,12 +245,72 @@ class BookRepositoryTest {
         assertEquals(listOf(validComp), decoded.comparisons)
         assertTrue(decoded.cachedDiscovery.isEmpty())
         assertEquals(ThemeMode.DARK, decoded.settings.themeMode)
-        assertEquals("test-key", decoded.settings.googleBooksApiKey)
+        // API key must never be leaked in exported backup JSON
+        assertEquals("", decoded.settings.googleBooksApiKey)
+        assertFalse(encoded.contains("test-key"))
 
         assertThrows(IllegalArgumentException::class.java) { LibraryBackupCodec.decode("") }
         assertThrows(IllegalArgumentException::class.java) { LibraryBackupCodec.decode("[]") }
         assertThrows(IllegalArgumentException::class.java) { LibraryBackupCodec.decode("{}") }
         assertThrows(IllegalArgumentException::class.java) { LibraryBackupCodec.decode("""{"unrelated":123}""") }
+        // Missing 'books' array must be rejected so unrelated JSON with 'version' cannot wipe the shelf
+        assertThrows(IllegalArgumentException::class.java) { LibraryBackupCodec.decode("""{"version":1}""") }
+        assertThrows(IllegalArgumentException::class.java) { LibraryBackupCodec.decode("""{"settings":{}}""") }
+        // Unsupported future schema version must be rejected
+        assertThrows(IllegalArgumentException::class.java) { LibraryBackupCodec.decode("""{"version":99,"books":[]}""") }
+
+        // Deduplicates duplicate book IDs and sanitizes corrupted Glicko fields
+        val messy = """
+            {
+              "version": 1,
+              "books": [
+                {"id": "dup", "title": "First", "author": "Author A", "ratingDeviation": 0.0, "wins": -3},
+                {"id": "dup", "title": "Duplicate", "author": "Author A"},
+                {"id": "  ", "title": "Blank ID", "author": "Author B"}
+              ],
+              "comparisons": [
+                {"id": "c1", "bookAId": "dup", "bookBId": "dup", "outcome": "BOOK_A"}
+              ]
+            }
+        """.trimIndent()
+        val sanitized = LibraryBackupCodec.decode(messy)
+        assertEquals(1, sanitized.books.size)
+        assertEquals("First", sanitized.books.first().title)
+        assertEquals(55.0, sanitized.books.first().ratingDeviation, 0.01)
+        assertEquals(0, sanitized.books.first().wins)
+        assertTrue(sanitized.comparisons.isEmpty())
+    }
+
+    @Test
+    fun importBooks_neverMergesDistinctSeriesEntriesSharingPrefixOrRomanNumerals() = runTest {
+        val storage = InMemoryLibraryStorage(LibrarySnapshot())
+        val repo = BookRepository(storage, UnconfinedTestDispatcher(testScheduler), backgroundScope)
+
+        val incoming = listOf(
+            Book(id = "s1", title = "The Adventures of Sherlock Holmes", author = "Arthur Conan Doyle", isbn = "9780140439076"),
+            Book(id = "s2", title = "The Memoirs of Sherlock Holmes", author = "Arthur Conan Doyle", isbn = "9780140439083"),
+            Book(id = "s3", title = "The Return of Sherlock Holmes", author = "Arthur Conan Doyle", isbn = "9780140439090"),
+            Book(id = "l1", title = "Little House in the Big Woods", author = "Laura Ingalls Wilder", isbn = "9780064400015"),
+            Book(id = "l2", title = "Little House on the Prairie", author = "Laura Ingalls Wilder", isbn = "9780064400022"),
+            Book(id = "p1", title = "Percy Jackson and the Lightning Thief", author = "Rick Riordan", isbn = "9780786838653"),
+            Book(id = "p2", title = "Percy Jackson and the Sea of Monsters", author = "Rick Riordan", isbn = "9781423103349"),
+            Book(id = "h1", title = "Henry VI, Part I", author = "William Shakespeare", isbn = "9780743484992"),
+            Book(id = "h2", title = "Henry VI, Part II", author = "William Shakespeare", isbn = "9780743485005"),
+        )
+        val summary = repo.importBooks(incoming)
+        assertEquals(incoming.size, summary.addedCount)
+        assertEquals(0, summary.updatedCount)
+        assertEquals(0, summary.skippedCount)
+        assertEquals(incoming.size, repo.snapshot.value.books.size)
+
+        // Distinct authors sharing first initial and surname must also remain distinct
+        val authors = repo.importBooks(
+            listOf(
+                Book(id = "k1", title = "The Outsider", author = "Stephen King"),
+                Book(id = "k2", title = "The Outsider", author = "Sarah King"),
+            ),
+        )
+        assertEquals(2, authors.addedCount)
     }
 
     @Test
@@ -266,13 +326,14 @@ class BookRepositoryTest {
             val initialB = Book(id = "b", title = "Old B", author = "Author B")
             repo.addBook(initialA)
             repo.addBook(initialB)
+            repo.updateSettings { it.copy(googleBooksApiKey = "local-secret") }
             repo.recordDuel("a", "b", ComparisonOutcome.BOOK_A)
             assertTrue(repo.canUndo.value)
 
             val restoredBook = Book(id = "r1", title = "Restored Book", author = "Restored Author", rating = 1820.0)
             val restoredSnapshot = LibrarySnapshot(
                 books = listOf(restoredBook),
-                settings = AppSettings(themeMode = ThemeMode.LIGHT, googleBooksApiKey = "abc"),
+                settings = AppSettings(themeMode = ThemeMode.LIGHT, googleBooksApiKey = ""),
             )
 
             val summary = repo.restoreSnapshot(restoredSnapshot)
@@ -283,7 +344,8 @@ class BookRepositoryTest {
 
             val reloaded = storage.load()
             assertEquals(listOf("Restored Book"), reloaded.books.map { it.title })
-            assertEquals("abc", reloaded.settings.googleBooksApiKey)
+            // Preserves local API key when restored backup redacted it
+            assertEquals("local-secret", reloaded.settings.googleBooksApiKey)
         } finally {
             tempDir.deleteRecursively()
         }

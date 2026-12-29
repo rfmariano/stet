@@ -16,6 +16,7 @@ import it.rfmariano.stet.model.ShelfSort
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +67,7 @@ class ShelfViewModel(
     private val _selectedStatus = MutableStateFlow<ReadingStatus?>(null)
     private val _sort = MutableStateFlow(ShelfSort.RANK)
     private val _searchQuery = MutableStateFlow("")
+    private var onlineSearchJob: Job? = null
 
     private val _onlineSearchResults = MutableStateFlow<List<BookSearchResult>>(emptyList())
     val onlineSearchResults: StateFlow<List<BookSearchResult>> = _onlineSearchResults.asStateFlow()
@@ -76,19 +78,43 @@ class ShelfViewModel(
     private val _onlineSearchStatus = MutableStateFlow(OnlineSearchStatus.IDLE)
     val onlineSearchStatus: StateFlow<OnlineSearchStatus> = _onlineSearchStatus.asStateFlow()
 
+    private data class RankedLibraryCache(
+        val books: List<Book>,
+        val rankedRead: List<Book>,
+        val rankById: Map<String, Int>,
+        val statusCounts: Map<ReadingStatus, Int>,
+    )
+
+    // Precompute Glicko ranking and status counts only when books change (not on search keystrokes).
+    private val rankedLibrary = repository.snapshot
+        .map { it.books }
+        .distinctUntilChanged()
+        .map { books ->
+            val rankedRead = PairwiseRankingEngine.rankedBooks(books)
+            val rankById = HashMap<String, Int>(rankedRead.size * 2)
+            rankedRead.forEachIndexed { idx, b -> rankById[b.id] = idx + 1 }
+            RankedLibraryCache(
+                books = books,
+                rankedRead = rankedRead,
+                rankById = rankById,
+                statusCounts = books.groupingBy { it.status }.eachCount(),
+            )
+        }
+        .flowOn(computeDispatcher)
+
     val uiState: StateFlow<ShelfUiState> = combine(
         repository.isLoaded,
-        repository.snapshot.map { it.books }.distinctUntilChanged(),
+        rankedLibrary,
         _selectedStatus,
         _sort,
         _searchQuery,
-    ) { isLoaded, books, selectedStatus, sort, query ->
+    ) { isLoaded, lib, selectedStatus, sort, query ->
         if (!isLoaded) {
             return@combine ShelfUiState(isLoaded = false)
         }
-        val rankedRead = PairwiseRankingEngine.rankedBooks(books)
-        val rankById = HashMap<String, Int>(rankedRead.size * 2)
-        rankedRead.forEachIndexed { idx, b -> rankById[b.id] = idx + 1 }
+        val books = lib.books
+        val rankedRead = lib.rankedRead
+        val rankById = lib.rankById
 
         val podium = if (
             sort == ShelfSort.RANK &&
@@ -103,7 +129,7 @@ class ShelfViewModel(
         }
         val podiumIds = podium.mapTo(HashSet(podium.size * 2)) { it.book.id }
 
-        val counts = books.groupingBy { it.status }.eachCount()
+        val counts = lib.statusCounts
         val lowerQuery = query.trim().lowercase()
         val filtered = books
             .asSequence()
@@ -179,16 +205,18 @@ class ShelfViewModel(
 
     fun searchOnlineBooks(query: String) {
         val trimmed = query.trim()
+        onlineSearchJob?.cancel()
         if (trimmed.length < 2) {
+            _isSearchingOnline.value = false
             _onlineSearchResults.value = emptyList()
             _onlineSearchStatus.value = OnlineSearchStatus.IDLE
             return
         }
-        viewModelScope.launch {
+        onlineSearchJob = viewModelScope.launch {
             _isSearchingOnline.value = true
             _onlineSearchStatus.value = OnlineSearchStatus.SEARCHING
             try {
-                when (val outcome = discoverySource.searchBooksWithStatus(trimmed, limit = 10)) {
+                when (val outcome = discoverySource.searchBooksWithStatus(trimmed, limit = 5)) {
                     is BookSearchOutcome.Success -> {
                         _onlineSearchResults.value = outcome.results
                         _onlineSearchStatus.value = if (outcome.results.isEmpty()) {
@@ -213,6 +241,9 @@ class ShelfViewModel(
     }
 
     fun clearOnlineSearch() {
+        onlineSearchJob?.cancel()
+        onlineSearchJob = null
+        _isSearchingOnline.value = false
         _onlineSearchResults.value = emptyList()
         _onlineSearchStatus.value = OnlineSearchStatus.IDLE
     }

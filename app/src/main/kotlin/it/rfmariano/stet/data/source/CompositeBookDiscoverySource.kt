@@ -1,6 +1,5 @@
 package it.rfmariano.stet.data.source
 
-import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.LocalizedEdition
@@ -20,12 +19,6 @@ class CompositeBookDiscoverySource(
     private val searchSourceProvider: () -> BookSourcePreference,
     private val coverSourceProvider: () -> BookSourcePreference,
 ) : BookDiscoverySource {
-
-    override suspend fun searchBooks(query: String, limit: Int, language: String): List<BookSearchResult> =
-        when (val outcome = searchBooksWithStatus(query, limit, language)) {
-            is BookSearchOutcome.Success -> outcome.results
-            else -> emptyList()
-        }
 
     override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String): BookSearchOutcome {
         val pref = searchSourceProvider()
@@ -63,15 +56,6 @@ class CompositeBookDiscoverySource(
         return null
     }
 
-    override suspend fun enrichBook(book: Book): BookSearchResult? {
-        val order = orderedSources(searchSourceProvider())
-        for (source in order) {
-            val enriched = source.enrichBook(book)
-            if (enriched != null) return enriched
-        }
-        return null
-    }
-
     override suspend fun localizeEdition(
         title: String,
         author: String,
@@ -89,8 +73,20 @@ class CompositeBookDiscoverySource(
 
     private fun orderedSources(primary: BookSourcePreference): List<BookDiscoverySource> = when (primary) {
         BookSourcePreference.NONE -> emptyList()
-        BookSourcePreference.OPEN_LIBRARY -> listOf(openLibrary, appleBooks, googleBooks)
-        BookSourcePreference.APPLE_BOOKS -> listOf(appleBooks, openLibrary, googleBooks)
-        BookSourcePreference.GOOGLE_BOOKS -> listOf(googleBooks, openLibrary, appleBooks)
+        BookSourcePreference.OPEN_LIBRARY -> buildList {
+            add(openLibrary)
+            add(appleBooks)
+            if (googleBooks.hasApiKey()) add(googleBooks)
+        }
+        BookSourcePreference.APPLE_BOOKS -> buildList {
+            add(appleBooks)
+            add(openLibrary)
+            if (googleBooks.hasApiKey()) add(googleBooks)
+        }
+        BookSourcePreference.GOOGLE_BOOKS -> buildList {
+            if (googleBooks.hasApiKey()) add(googleBooks)
+            add(openLibrary)
+            add(appleBooks)
+        }
     }
 }

@@ -1,21 +1,9 @@
-# Kotlinx Serialization
+# Kotlinx Serialization (consumer rules from kotlinx-serialization cover runtime classes;
+# keep only app model serializers explicitly).
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.AnnotationsKt
 
--keepclassmembers class kotlinx.serialization.json.** {
-    *** Companion;
-}
--keepclasseswithmembers class kotlinx.serialization.json.** {
-    kotlinx.serialization.KSerializer serializer(...);
-}
 -keep,includedescriptorclasses class it.rfmariano.stet.model.**$$serializer { *; }
--keep,includedescriptorclasses class it.rfmariano.stet.navigation.**$$serializer { *; }
--keepclassmembers class it.rfmariano.stet.model.** {
-    *** Companion;
-}
--keepclassmembers class it.rfmariano.stet.navigation.** {
-    *** Companion;
-}
 
 # OkHttp / Coil optional platform hooks
 -dontwarn okhttp3.internal.platform.**

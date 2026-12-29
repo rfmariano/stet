@@ -28,7 +28,6 @@ data class TasteBookNode(
     val isAwardWinner: Boolean get() = (flags and FLAG_AWARD_WINNER) != 0
     val hasAdaptation: Boolean get() = (flags and FLAG_HAS_ADAPTATION) != 0
     val isBoxSetOrNoise: Boolean get() = (flags and FLAG_BOX_SET_OR_NOISE) != 0
-    val isPrestigeAuthor: Boolean get() = (flags and FLAG_PRESTIGE_AUTHOR) != 0
 
     companion object {
         const val FLAG_NON_FICTION = 0x01
@@ -36,20 +35,11 @@ data class TasteBookNode(
         const val FLAG_AWARD_WINNER = 0x04
         const val FLAG_HAS_ADAPTATION = 0x08
         const val FLAG_BOX_SET_OR_NOISE = 0x10
-        const val FLAG_PRESTIGE_AUTHOR = 0x20
     }
 }
 
 /**
- * Compact, primitive-array CSR collaborative taste graph (.fcfg v2 only).
- *
- * Performance wins (P4):
- * - Primitive `ShortArray` CSR edge list (zero boxed `Short` / `Pair` allocations)
- * - Primitive `ByteArray` CSR tags
- * - Packed sorted `LongArray` ISBN core index (preserving 979- prefixes, fixing Bug #9)
- * - Interned author strings from binary author table
- * - CSR `byAuthorSurname` index (replaces `byTitleAndSurname`; avg ~2 books per surname)
- * - Lazy `byTitle` fallback index built only on demand
+ * Compact, primitive-array CSR collaborative taste graph (.fcfg v2 and v3).
  */
 class TasteGraph private constructor(
     val nodes: Array<TasteBookNode>,
@@ -142,8 +132,15 @@ class TasteGraph private constructor(
     private fun hasAliasKey(index: Int, targetTitleKey: String): Boolean {
         val start = aliasOffsets[index]
         val end = aliasOffsets[index + 1]
+        if (start == end) return false
+        // Compatibility fallback for v3 alias tables generated with Italian "i " / German "die " stripped
+        val altI = if (targetTitleKey.length >= 6 && targetTitleKey.startsWith("i")) targetTitleKey.substring(1) else null
+        val altDie = if (targetTitleKey.length >= 8 && targetTitleKey.startsWith("die")) targetTitleKey.substring(3) else null
         for (p in start until end) {
-            if (aliasKeys[p] == targetTitleKey) return true
+            val ak = aliasKeys[p]
+            if (ak == targetTitleKey || (altI != null && ak == altI) || (altDie != null && ak == altDie)) {
+                return true
+            }
         }
         return false
     }
@@ -295,11 +292,16 @@ class TasteGraph private constructor(
                     tagIds = tagIds.copyOf(tagCap)
                 }
                 for (t in 0 until tCount) {
-                    tagIds[tagPos++] = dis.readByte()
+                    val tagId = dis.readUnsignedByte()
+                    if (tagId >= tagVocab.size) {
+                        throw IllegalArgumentException("Tag index out of bounds at book $idx: $tagId >= ${tagVocab.size}")
+                    }
+                    tagIds[tagPos++] = tagId.toByte()
                 }
 
-                if (workKey.isNotEmpty()) {
-                    byWorkKey[workKey] = idx
+                val normWk = BookTextMatcher.normalizeWorkKey(workKey)
+                if (normWk.isNotEmpty()) {
+                    byWorkKey[normWk] = idx
                 }
                 val packedIsbn = BookTextMatcher.isbnCoreToLong(isbn)
                 if (packedIsbn >= 0L) {
@@ -342,7 +344,11 @@ class TasteGraph private constructor(
                     throw EOFException("Edge count overflow at book $i")
                 }
                 for (e in 0 until deg) {
-                    edgeTargets[edgePos] = dis.readShort()
+                    val target = dis.readUnsignedShort()
+                    if (target >= numBooks) {
+                        throw IllegalArgumentException("Edge target out of bounds at book $i: $target >= $numBooks")
+                    }
+                    edgeTargets[edgePos] = target.toShort()
                     edgeWeights[edgePos] = dis.readShort()
                     edgePos++
                 }

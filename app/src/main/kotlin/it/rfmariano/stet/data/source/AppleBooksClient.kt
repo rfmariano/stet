@@ -1,7 +1,6 @@
 package it.rfmariano.stet.data.source
 
 import it.rfmariano.stet.domain.text.BookTextMatcher
-import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.LocalizedEdition
 import kotlinx.serialization.json.JsonObject
@@ -17,12 +16,6 @@ import kotlinx.serialization.json.JsonObject
 class AppleBooksClient(
     private val http: HttpJsonClient,
 ) : BookDiscoverySource {
-
-    override suspend fun searchBooks(query: String, limit: Int, language: String): List<BookSearchResult> =
-        when (val outcome = searchBooksWithStatus(query, limit, language)) {
-            is BookSearchOutcome.Success -> outcome.results
-            else -> emptyList()
-        }
 
     override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String): BookSearchOutcome {
         val trimmed = query.trim()
@@ -56,14 +49,6 @@ class AppleBooksClient(
             }
         }
         return null
-    }
-
-    override suspend fun enrichBook(book: Book): BookSearchResult? {
-        val results = searchBooks("${book.title} ${book.author}", limit = 5, language = book.language)
-        return results.firstOrNull {
-            BookTextMatcher.isSameWorkTitle(book.title, it.title) &&
-                BookTextMatcher.isSameAuthor(book.author, it.author)
-        }
     }
 
     override suspend fun localizeEdition(

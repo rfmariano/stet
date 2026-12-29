@@ -6,13 +6,13 @@ Crea una estantería a tu medida
 • Compara libros cara a cara con duelos Glicko
 • Ubica libros recién terminados en segundos con Ubicación Rápida
 • Filtra por Leídos, Leyendo, Por leer o Abandonados
-• Importa tu historial desde archivos CSV de StoryGraph
+• Importa tu historial desde archivos CSV de StoryGraph y exporta/restaura copias de seguridad JSON
 
 Descubre tu próxima lectura en privado
 • Explora tu ADN lector: temas favoritos, autores y preferencias
 • Obtén recomendaciones incluso sin conexión gracias a un grafo de dominio público CC0
 • Genera planes de lectura equilibrados con orden de sagas, balance ficción/no ficción y diversidad
-• Busca portadas, ediciones localizadas y vistas previas de Google Play Libros
+• Busca portadas, ediciones localizadas y vistas previas de Google Play Libros en Open Library, Apple Books y Google Books
 
 Privada por diseño
-Tu biblioteca, clasificaciones y notas permanecen en tu dispositivo sin cuentas ni rastreo.
+Tu biblioteca, clasificaciones y notas permanecen en tu dispositivo sin cuentas ni rastreo. El acceso a la red se usa solo para búsqueda en línea, portadas y vistas previas opcionales (puedes activar Solo sin conexión en Ajustes).

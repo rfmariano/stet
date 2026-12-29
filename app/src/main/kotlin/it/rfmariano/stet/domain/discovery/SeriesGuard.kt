@@ -13,12 +13,6 @@ import kotlin.math.floor
 class SeriesGuard private constructor(
     private val highestReadBySeries: Map<String, Double>,
 ) {
-    fun highestReadPosition(seriesName: String): Double {
-        val key = normalizeSeriesKey(seriesName)
-        if (key.isEmpty()) return 0.0
-        return highestReadBySeries[key] ?: 0.0
-    }
-
     /**
      * Returns true when a candidate at `(series, position)` is safe to recommend:
      * - Standalone books (`series` blank or `position <= 0`) -> allowed

@@ -78,10 +78,12 @@ object PairwiseRankingEngine {
         oppRd: Double,
         score: Double,
     ): Pair<Double, Double> {
-        val gOpp = 1.0 / sqrt(1.0 + 3.0 * Q * Q * oppRd * oppRd / (PI * PI))
+        val safeRd = rd.coerceIn(MIN_RD, MAX_RD)
+        val safeOppRd = oppRd.coerceIn(MIN_RD, MAX_RD)
+        val gOpp = 1.0 / sqrt(1.0 + 3.0 * Q * Q * safeOppRd * safeOppRd / (PI * PI))
         val expected = 1.0 / (1.0 + 10.0.pow(-gOpp * (rating - oppRating) / 400.0))
         val d2Inv = Q * Q * gOpp * gOpp * expected * (1.0 - expected)
-        val rd2Inv = 1.0 / (rd * rd)
+        val rd2Inv = 1.0 / (safeRd * safeRd)
         val denom = rd2Inv + d2Inv
         val newRating = rating + (Q / denom) * gOpp * (score - expected)
         val newRd = sqrt(1.0 / denom).coerceIn(MIN_RD, MAX_RD)
@@ -146,8 +148,8 @@ object PairwiseRankingEngine {
         val candidateLimit = minOf(sortedByNeed.size, 18)
         for (i in 0 until candidateLimit) {
             val a = sortedByNeed[i]
-            for (j in i + 1 until readBooks.size) {
-                val b = readBooks[j]
+            for (j in i + 1 until sortedByNeed.size) {
+                val b = sortedByNeed[j]
                 if (a.id == b.id) continue
                 val key = canonicalPair(a.id, b.id)
                 if (key in skippedPairs) continue
@@ -167,7 +169,15 @@ object PairwiseRankingEngine {
                 }
             }
         }
-        return bestPair ?: (readBooks[0] to readBooks[1])
+        if (bestPair != null) return bestPair
+        // Fallback: prefer any non-skipped pair across the entire read list before wrapping around.
+        for (i in 0 until sortedByNeed.size) {
+            for (j in i + 1 until sortedByNeed.size) {
+                val key = canonicalPair(sortedByNeed[i].id, sortedByNeed[j].id)
+                if (key !in skippedPairs) return sortedByNeed[i] to sortedByNeed[j]
+            }
+        }
+        return sortedByNeed[0] to sortedByNeed[1]
     }
 
     fun startQuickPlace(targetBook: Book, allBooks: List<Book>): QuickPlaceState {
@@ -203,20 +213,26 @@ object PairwiseRankingEngine {
                 step = state.step + 1,
             )
             ComparisonOutcome.TIE -> state.copy(
-                lowIndex = pivot + 1,
-                highIndex = pivot,
+                lowIndex = pivot,
+                highIndex = pivot - 1,
                 step = state.step + 1,
+                tiedAtPivot = true,
             )
         }
     }
 
     /**
      * Computes an interpolated rating once Quick Place finishes so the book lands
-     * cleanly at its binary-search insertion index `state.lowIndex`.
+     * cleanly at its binary-search insertion index `state.lowIndex` (or exactly at the
+     * tied pivot anchor when the user chose TIE).
      */
     fun computePlacedRating(state: QuickPlaceState, booksById: Map<String, Book>): Double {
         val anchors = state.sortedAnchorIds
         if (anchors.isEmpty()) return 1500.0
+        if (state.tiedAtPivot) {
+            val pivotIdx = state.lowIndex.coerceIn(0, anchors.lastIndex)
+            return booksById[anchors[pivotIdx]]?.rating ?: 1500.0
+        }
         val insertIdx = state.lowIndex.coerceIn(0, anchors.size)
         val above = if (insertIdx > 0) booksById[anchors[insertIdx - 1]]?.rating else null
         val below = if (insertIdx < anchors.size) booksById[anchors[insertIdx]]?.rating else null

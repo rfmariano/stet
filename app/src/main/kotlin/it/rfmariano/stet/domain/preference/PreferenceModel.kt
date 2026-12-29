@@ -56,19 +56,50 @@ class SignedPreferenceModel private constructor(
         return sum
     }
 
+    fun precomputeTagWeights(tagVocab: Array<String>): DoubleArray =
+        DoubleArray(tagVocab.size) { i -> weightOf(tagFeatureKey(tagVocab[i])) }
+
+    fun scoreGraphNode(
+        graph: TasteGraph,
+        nodeIdx: Int,
+        tagWeights: DoubleArray,
+        author: String,
+        isNonFiction: Boolean,
+        firstPublishYear: Int,
+    ): Double {
+        var sum = 0.0
+        val catKey = if (isNonFiction) KEY_NON_FICTION else KEY_FICTION
+        featureIndex[catKey]?.let { sum += weights[it] }
+
+        val authorKey = authorFeatureKey(author)
+        if (authorKey.isNotEmpty()) {
+            featureIndex[authorKey]?.let { sum += weights[it] }
+        }
+
+        val era = ThemeTaxonomy.eraBucket(firstPublishYear)
+        if (era.isNotEmpty()) {
+            featureIndex["era:$era"]?.let { sum += weights[it] }
+        }
+
+        val start = graph.tagOffsets[nodeIdx]
+        val end = graph.tagOffsets[nodeIdx + 1]
+        for (p in start until end) {
+            val tagId = graph.tagIds[p].toInt() and 0xFF
+            if (tagId < tagWeights.size) sum += tagWeights[tagId]
+        }
+        return sum
+    }
+
     fun weightOf(featureKey: String): Double {
         val idx = featureIndex[featureKey] ?: return 0.0
         return weights[idx]
     }
 
-    fun fictionWeight(): Double = weightOf(KEY_FICTION)
-    fun nonFictionWeight(): Double = weightOf(KEY_NON_FICTION)
-
     companion object {
         const val KEY_FICTION = "cat:fiction"
         const val KEY_NON_FICTION = "cat:non-fiction"
 
-        fun tagFeatureKey(tag: String): String = "tag:${tag.trim().lowercase().replace(' ', '-')}"
+        fun tagFeatureKey(tag: String): String = "tag:${ThemeTaxonomy.normalizeTag(tag)}"
         fun authorFeatureKey(author: String): String {
             val norm = BookTextMatcher.normalizeAuthorKey(author)
             return if (norm.isEmpty()) "" else "author:$norm"
@@ -108,7 +139,7 @@ class SignedPreferenceModel private constructor(
                 val nodeIdx = matchedNodeByBookId[book.id] ?: graph?.matchBook(book) ?: -1
                 val node = if (nodeIdx >= 0 && graph != null) graph.nodeAt(nodeIdx) else null
                 val tags = LinkedHashSet<String>()
-                for (t in book.tags) tags.add(t.trim().lowercase().replace(' ', '-'))
+                for (t in book.tags) tags.add(ThemeTaxonomy.normalizeTag(t))
                 if (node != null && graph != null) {
                     graph.forEachTag(nodeIdx) { tags.add(it) }
                 }
@@ -164,15 +195,16 @@ class SignedPreferenceModel private constructor(
 
             val weights = DoubleArray(numFeatures)
             val grads = DoubleArray(numFeatures)
+            val bookPreds = DoubleArray(signalBooks.size)
             val reg = 0.14
             val lr = 0.22
-            val invBooks = 1.0 / max(1, signalBooks.size).toDouble() // Bug B-11: 1/N scaling!
+            val invBooks = 1.0 / max(1, signalBooks.size).toDouble()
             val invPairs = if (pairCount > 0) 1.0 / pairCount.toDouble() else 0.0
             val iterations = 80
 
             for (iter in 0 until iterations) {
                 grads.fill(0.0)
-                // Pointwise squared error on signed rating/DNF targets
+                // Pointwise squared error on signed rating/DNF targets (caches predictions for pairwise pass)
                 for (i in signalBooks.indices) {
                     val start = bookFeatureOffsets[i]
                     val end = bookFeatureOffsets[i + 1]
@@ -180,26 +212,19 @@ class SignedPreferenceModel private constructor(
                     for (p in start until end) {
                         pred += weights[featureIds[p]]
                     }
+                    bookPreds[i] = pred
                     val err = (pred - bookTarget[i]) * bookSampleWeight[i] * invBooks
                     for (p in start until end) {
                         grads[featureIds[p]] += err
                     }
                 }
 
-                // Pairwise logistic loss on recorded duels
+                // Pairwise logistic loss on recorded duels reusing cached book predictions
                 if (pairCount > 0) {
                     for (k in 0 until pairCount) {
                         val ia = pairA[k]
                         val ib = pairB[k]
-                        var sa = 0.0
-                        for (p in bookFeatureOffsets[ia] until bookFeatureOffsets[ia + 1]) {
-                            sa += weights[featureIds[p]]
-                        }
-                        var sb = 0.0
-                        for (p in bookFeatureOffsets[ib] until bookFeatureOffsets[ib + 1]) {
-                            sb += weights[featureIds[p]]
-                        }
-                        val diff = (sa - sb).coerceIn(-12.0, 12.0)
+                        val diff = (bookPreds[ia] - bookPreds[ib]).coerceIn(-12.0, 12.0)
                         val prob = 1.0 / (1.0 + exp(-diff))
                         val g = (prob - pairY[k]) * 0.75 * invPairs
                         for (p in bookFeatureOffsets[ia] until bookFeatureOffsets[ia + 1]) {
@@ -251,7 +276,7 @@ class SignedPreferenceModel private constructor(
                 val nodeIdx = matchedNodeByBookId[book.id] ?: graph?.matchBook(book) ?: -1
                 val node = if (nodeIdx >= 0 && graph != null) graph.nodeAt(nodeIdx) else null
                 val tags = LinkedHashSet<String>()
-                book.tags.forEach { tags.add(it.trim().lowercase().replace(' ', '-')) }
+                book.tags.forEach { tags.add(ThemeTaxonomy.normalizeTag(it)) }
                 if (node != null && graph != null) {
                     graph.forEachTag(nodeIdx) { tags.add(it) }
                 }

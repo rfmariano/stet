@@ -14,16 +14,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,16 +43,26 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import it.rfmariano.stet.R
+import it.rfmariano.stet.data.source.OpenLibraryClient
 import it.rfmariano.stet.domain.ranking.EditorialTier
+import it.rfmariano.stet.domain.text.BookTextMatcher
+import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.ReadingStatus
+import it.rfmariano.stet.ui.theme.StetIcons
 
 private data class JacketPalette(
     val top: Color,
@@ -68,60 +80,74 @@ private val JACKET_PALETTES = listOf(
     JacketPalette(Color(0xFF3E5B62), Color(0xFF243B41), Color(0xFFC7E7EE), Color(0xFFF4FBFC)),
 )
 
-val LocalAllowRemoteCovers = compositionLocalOf { true }
+val LocalCoverSource = compositionLocalOf { BookSourcePreference.OPEN_LIBRARY }
 
 /**
- * Lightweight cover art using `AsyncImage` + `showFallback` state (P9: zero `SubcomposeAsyncImage`
- * or `BoxWithConstraints` inside scrolling lists) and `Math.floorMod` (fixes Bug #8 `Int.MIN_VALUE`).
- * Respects `LocalAllowRemoteCovers` so "Offline only" never triggers network cover requests.
+ * Lightweight cover art using `AsyncImage` + `isLoaded`/`loadFailed` state.
+ * Respects `LocalCoverSource` so "Offline only" never requests network covers and non-Open-Library
+ * sources never fall back to hardcoded Open Library URLs; removes fallback composition once loaded.
  */
 @Composable
 fun BookCoverArt(
     title: String,
     author: String,
     coverUrl: String,
-    isbn: String = "",
     modifier: Modifier = Modifier,
+    isbn: String = "",
     compact: Boolean = false,
     shape: Shape = RoundedCornerShape(12.dp),
 ) {
-    val allowRemoteCovers = LocalAllowRemoteCovers.current
-    val resolvedUrl = remember(allowRemoteCovers, coverUrl, isbn) {
-        if (!allowRemoteCovers) {
+    val coverSource = LocalCoverSource.current
+    val resolvedUrl = remember(coverSource, coverUrl, isbn) {
+        if (coverSource == BookSourcePreference.NONE) {
             ""
         } else {
             coverUrl.ifBlank {
-                val clean = isbn.filter { it in '0'..'9' || it == 'X' || it == 'x' }.uppercase()
-                if (clean.length == 10 || clean.length == 13) {
-                    "https://covers.openlibrary.org/b/isbn/$clean-L.jpg?default=false"
+                if (coverSource == BookSourcePreference.OPEN_LIBRARY) {
+                    val clean = BookTextMatcher.cleanIsbn(isbn)
+                    if (clean.isNotEmpty()) OpenLibraryClient.isbnCoverUrl(clean) else ""
                 } else {
                     ""
                 }
             }
         }
     }
-    var showFallback by remember(resolvedUrl) { mutableStateOf(resolvedUrl.isBlank()) }
+    var loadFailed by remember(resolvedUrl) { mutableStateOf(resolvedUrl.isBlank()) }
+    var isLoaded by remember(resolvedUrl) { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val imageRequest = remember(context, resolvedUrl) {
+        if (resolvedUrl.isBlank()) {
+            null
+        } else {
+            ImageRequest.Builder(context)
+                .data(resolvedUrl)
+                .crossfade(true)
+                .build()
+        }
+    }
 
     Box(
         modifier = modifier
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        EditorialJacketFallback(
-            title = title,
-            author = author,
-            compact = compact,
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (resolvedUrl.isNotBlank() && !showFallback) {
+        if (!isLoaded || loadFailed) {
+            EditorialJacketFallback(
+                title = title,
+                author = author,
+                compact = compact,
+                decorative = imageRequest != null && !loadFailed,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (imageRequest != null && !loadFailed) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(resolvedUrl)
-                    .crossfade(true)
-                    .build(),
+                model = imageRequest,
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
-                onError = { showFallback = true },
+                onSuccess = { isLoaded = true },
+                onError = { loadFailed = true },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -134,14 +160,17 @@ fun EditorialJacketFallback(
     author: String,
     compact: Boolean,
     modifier: Modifier = Modifier,
+    decorative: Boolean = false,
 ) {
-    // Bug #8 fix: Math.floorMod never produces negative index even for Int.MIN_VALUE
     val paletteIndex = Math.floorMod(title.hashCode() xor author.hashCode(), JACKET_PALETTES.size)
     val palette = JACKET_PALETTES[paletteIndex]
+    val brush = remember(palette) { Brush.verticalGradient(listOf(palette.top, palette.bottom)) }
+    val semanticsModifier = if (decorative) Modifier.clearAndSetSemantics {} else Modifier
 
     Box(
         modifier = modifier
-            .background(Brush.verticalGradient(listOf(palette.top, palette.bottom)))
+            .then(semanticsModifier)
+            .background(brush)
             .padding(horizontal = if (compact) 6.dp else 10.dp, vertical = if (compact) 8.dp else 12.dp),
     ) {
         Column(
@@ -157,10 +186,14 @@ fun EditorialJacketFallback(
             Text(
                 text = title,
                 color = palette.text,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = if (compact) 10.sp else 13.sp,
-                lineHeight = if (compact) 12.sp else 16.sp,
+                style = TextStyle(
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (compact) 9.5.sp else 12.5.sp,
+                    lineHeight = if (compact) 11.5.sp else 15.5.sp,
+                    hyphens = Hyphens.Auto,
+                    lineBreak = LineBreak.Heading,
+                ),
                 maxLines = if (compact) 3 else 4,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -180,25 +213,54 @@ fun EditorialJacketFallback(
     }
 }
 
+/**
+ * Material 3 Expressive segmented/grouped list container shape:
+ * outer corners are generously rounded (`outerRadius`), while touching inner corners
+ * tighten to `innerRadius` so consecutive rows read as a cohesive stack.
+ */
+fun groupedItemShape(
+    index: Int,
+    count: Int,
+    outerRadius: Dp = 20.dp,
+    innerRadius: Dp = 4.dp,
+): RoundedCornerShape = when {
+    count <= 1 -> RoundedCornerShape(outerRadius)
+    index == 0 -> RoundedCornerShape(
+        topStart = outerRadius,
+        topEnd = outerRadius,
+        bottomStart = innerRadius,
+        bottomEnd = innerRadius,
+    )
+    index == count - 1 -> RoundedCornerShape(
+        topStart = innerRadius,
+        topEnd = innerRadius,
+        bottomStart = outerRadius,
+        bottomEnd = outerRadius,
+    )
+    else -> RoundedCornerShape(innerRadius)
+}
+
 @Composable
 fun StetSectionCard(
-    title: String? = null,
     modifier: Modifier = Modifier,
+    title: String? = null,
+    shape: Shape = RoundedCornerShape(20.dp),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = shape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = containerColor,
         ),
     ) {
         Column(modifier = Modifier.padding(contentPadding)) {
             if (!title.isNullOrBlank()) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -209,13 +271,42 @@ fun StetSectionCard(
 }
 
 @Composable
+fun StetSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 fun SheetActionFooter(
     primaryLabel: String,
     onPrimary: () -> Unit,
+    modifier: Modifier = Modifier,
     primaryEnabled: Boolean = true,
     secondaryLabel: String? = null,
     onSecondary: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
@@ -225,11 +316,18 @@ fun SheetActionFooter(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (secondaryLabel != null && onSecondary != null) {
-            OutlinedButton(onClick = onSecondary) {
+            OutlinedButton(
+                onClick = onSecondary,
+                shapes = ButtonDefaults.shapes(),
+            ) {
                 Text(secondaryLabel)
             }
         }
-        Button(onClick = onPrimary, enabled = primaryEnabled) {
+        Button(
+            onClick = onPrimary,
+            enabled = primaryEnabled,
+            shapes = ButtonDefaults.shapes(),
+        ) {
             Text(primaryLabel)
         }
     }
@@ -281,32 +379,27 @@ fun EditorialTierBadge(
     }
 }
 
+fun readingStatusLabelRes(status: ReadingStatus): Int = when (status) {
+    ReadingStatus.READ -> R.string.status_read
+    ReadingStatus.CURRENTLY_READING -> R.string.status_reading
+    ReadingStatus.TO_READ -> R.string.status_to_read
+    ReadingStatus.DID_NOT_FINISH -> R.string.status_dnf
+}
+
 @Composable
 fun ReadingStatusBadge(
     status: ReadingStatus,
     modifier: Modifier = Modifier,
 ) {
-    val (labelRes, bg, fg) = when (status) {
-        ReadingStatus.READ -> Triple(
-            R.string.status_read,
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer,
-        )
-        ReadingStatus.CURRENTLY_READING -> Triple(
-            R.string.status_reading,
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer,
-        )
-        ReadingStatus.TO_READ -> Triple(
-            R.string.status_to_read,
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer,
-        )
-        ReadingStatus.DID_NOT_FINISH -> Triple(
-            R.string.status_dnf,
-            MaterialTheme.colorScheme.surfaceContainerHighest,
-            MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    val (bg, fg) = when (status) {
+        ReadingStatus.READ ->
+            MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        ReadingStatus.CURRENTLY_READING ->
+            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        ReadingStatus.TO_READ ->
+            MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+        ReadingStatus.DID_NOT_FINISH ->
+            MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(
         modifier = modifier,
@@ -314,7 +407,7 @@ fun ReadingStatusBadge(
         color = bg,
     ) {
         Text(
-            text = stringResource(labelRes),
+            text = stringResource(readingStatusLabelRes(status)),
             style = MaterialTheme.typography.labelSmall,
             color = fg,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -322,15 +415,20 @@ fun ReadingStatusBadge(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PlayBooksPreviewButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    TextButton(onClick = onClick, modifier = modifier) {
+    TextButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier,
+    ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+            imageVector = StetIcons.OpenInNew,
             contentDescription = null,
             modifier = Modifier.size(16.dp),
         )

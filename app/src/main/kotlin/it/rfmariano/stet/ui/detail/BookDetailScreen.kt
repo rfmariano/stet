@@ -17,13 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,7 +35,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,9 +49,15 @@ import it.rfmariano.stet.ui.components.BookCoverArt
 import it.rfmariano.stet.ui.components.EditorialTierBadge
 import it.rfmariano.stet.ui.components.PlayBooksPreviewButton
 import it.rfmariano.stet.ui.components.StetSectionCard
+import it.rfmariano.stet.ui.components.readingStatusLabelRes
+import it.rfmariano.stet.ui.theme.StetIcons
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+)
 @Composable
 fun BookDetailScreen(
     uiState: BookDetailUiState,
@@ -76,7 +79,7 @@ fun BookDetailScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = StetIcons.ArrowBack,
                             contentDescription = stringResource(R.string.cd_back),
                         )
                     }
@@ -85,7 +88,7 @@ fun BookDetailScreen(
                     if (book != null) {
                         IconButton(onClick = { showDeleteDialog = true }) {
                             Icon(
-                                imageVector = Icons.Rounded.Delete,
+                                imageVector = StetIcons.Delete,
                                 contentDescription = stringResource(R.string.detail_delete),
                             )
                         }
@@ -160,7 +163,9 @@ fun BookDetailScreen(
                         Text(
                             text = "#${uiState.rank} / ${uiState.totalRead} · " +
                                 stringResource(R.string.detail_elo, book.rating.roundToInt()),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -178,9 +183,10 @@ fun BookDetailScreen(
             if (book.status == ReadingStatus.READ && uiState.totalRead >= 2) {
                 Button(
                     onClick = { onQuickPlace(book.id) },
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.Rounded.FlashOn, contentDescription = null)
+                    Icon(StetIcons.FlashOn, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.detail_quick_place))
                 }
@@ -195,7 +201,7 @@ fun BookDetailScreen(
                         FilterChip(
                             selected = book.status == st,
                             onClick = { onStatusChange(st) },
-                            label = { Text(stringResource(statusLabelRes(st))) },
+                            label = { Text(stringResource(readingStatusLabelRes(st))) },
                         )
                     }
                 }
@@ -222,6 +228,7 @@ fun BookDetailScreen(
                 OutlinedButton(
                     onClick = { onSaveNotes(notesDraft) },
                     enabled = notesDraft.trim() != book.notes.trim(),
+                    shapes = ButtonDefaults.shapes(),
                 ) {
                     Text(stringResource(R.string.detail_save_notes))
                 }
@@ -256,11 +263,4 @@ fun BookDetailScreen(
             },
         )
     }
-}
-
-private fun statusLabelRes(status: ReadingStatus): Int = when (status) {
-    ReadingStatus.READ -> R.string.status_read
-    ReadingStatus.CURRENTLY_READING -> R.string.status_reading
-    ReadingStatus.TO_READ -> R.string.status_to_read
-    ReadingStatus.DID_NOT_FINISH -> R.string.status_dnf
 }

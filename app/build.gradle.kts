@@ -1,9 +1,12 @@
+import java.io.StringReader
 import java.util.Properties
 
-val releaseKeystoreFile = rootProject.file("keystore.properties")
+val releaseKeystoreText = providers.fileContents(rootProject.layout.projectDirectory.file("keystore.properties"))
+    .asText
+    .orNull
 val releaseKeystore = Properties().apply {
-    if (releaseKeystoreFile.isFile) {
-        releaseKeystoreFile.inputStream().use(::load)
+    if (!releaseKeystoreText.isNullOrBlank()) {
+        load(StringReader(releaseKeystoreText))
     }
 }
 val ciKeystorePath = providers.environmentVariable("STET_UPLOAD_KEYSTORE_PATH").orNull
@@ -65,7 +68,7 @@ android {
                     keyAlias = requireNotNull(ciKeyAlias)
                     keyPassword = requireNotNull(ciKeyPassword)
                 }
-            } else if (releaseKeystoreFile.isFile) {
+            } else if (!releaseKeystoreText.isNullOrBlank()) {
                 signingConfig = signingConfigs.create("release") {
                     storeFile = rootProject.file(releaseKeystore.getProperty("storeFile"))
                     storePassword = releaseKeystore.getProperty("storePassword")
@@ -101,6 +104,7 @@ android {
 
     dependenciesInfo {
         includeInApk = false
+        includeInBundle = false
     }
 
     packaging {
@@ -134,15 +138,12 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
 
     implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
 
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
 
-    implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.coil.compose)

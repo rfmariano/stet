@@ -58,14 +58,14 @@ object StoryGraphCsvParser {
             val row = records[i]
             if (row.all { it.isBlank() }) continue
 
-            val title = row.field("title")
-            val author = row.field("authors", "author")
+            val title = cleanInlineField(row.field("title"))
+            val author = cleanInlineField(row.field("authors", "author"))
             if (title.isBlank() || author.isBlank()) {
                 skipped++
                 continue
             }
 
-            val isbn = cleanIsbn(row.field("isbn/uid", "isbn", "isbn13"))
+            val isbn = BookTextMatcher.cleanIsbn(row.field("isbn/uid", "isbn", "isbn13"))
             val rawStatus = row.field("read status", "status").lowercase()
             val owned = row.field("owned?").lowercase() in setOf("yes", "true", "1")
             if (owned) ownedCount++
@@ -77,7 +77,10 @@ object StoryGraphCsvParser {
                 else -> ReadingStatus.TO_READ
             }
 
-            val starRating = row.field("star rating", "rating").toDoubleOrNull()?.takeIf { it in 0.25..5.0 }
+            val starRating = row.field("star rating", "rating")
+                .replace(',', '.')
+                .toDoubleOrNull()
+                ?.takeIf { it in 0.25..5.0 }
             val lastDateRead = BookTextMatcher.formatDateSortable(row.field("last date read", "date read"))
             val review = BookTextMatcher.stripHtmlPreservingParagraphs(row.field("review"))
             val moods = splitCsvList(row.field("moods"))
@@ -145,16 +148,13 @@ object StoryGraphCsvParser {
         }
     }
 
-    private fun cleanIsbn(raw: String): String {
-        val cleaned = raw.trim().removePrefix("=\"").removeSuffix("\"")
-        val digits = cleaned.filter { it in '0'..'9' || it == 'X' || it == 'x' }.uppercase()
-        return if (digits.length == 10 || digits.length == 13) digits else ""
-    }
+    private fun cleanInlineField(raw: String): String =
+        raw.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ').trim()
 
     private fun splitCsvList(raw: String): List<String> {
         if (raw.isBlank()) return emptyList()
         return raw.split(',')
-            .map { it.trim() }
+            .map { cleanInlineField(it) }
             .filter { it.isNotEmpty() }
             .distinct()
     }
@@ -185,7 +185,11 @@ object StoryGraphCsvParser {
             } else {
                 when (c) {
                     '"' -> {
-                        inQuotes = true
+                        if (field.isEmpty()) {
+                            inQuotes = true
+                        } else {
+                            field.append(c)
+                        }
                         i++
                     }
                     ',' -> {

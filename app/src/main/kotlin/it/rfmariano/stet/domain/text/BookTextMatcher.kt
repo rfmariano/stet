@@ -13,18 +13,27 @@ import java.text.Normalizer
  */
 object BookTextMatcher {
 
-    private val NON_ALNUM_SPACE_RE = Regex("[^a-z0-9\\s]")
     private val MULTI_SPACE_RE = Regex("\\s+")
-    // Split on `:`, `(`, `[`, em/en-dash, OR Italian period-separated subtitles (`". "` after >= 4 non-dot chars so "Mr.", "Mrs.", "Dr.", "22.11.63", "... Trotzdem" stay intact).
-    private val SUBTITLE_SPLIT_RE = Regex("(?:\\s*[:(\\[—–]\\s*|(?<=[^\\s.]{4})\\.\\s+).*$")
+    private val MULTI_NEWLINE_RE = Regex("\n{3,}")
+    // Split on `:`, em/en-dash, non-leading `(`/ `[`, OR European `. ` after >= 4 non-dot chars
+    // while preserving abbreviations (Dept., Prof., Vol., etc.), dates ("22.11.63"), and ellipses.
+    private val SUBTITLE_SPLIT_RE = Regex(
+        "(?:\\s*[:—–]\\s*|(?<=\\S)\\s*[(\\[]\\s*|(?<=[^\\s.]{4})(?<!\\b(?:dept|prof|capt|genl|mons|pres|supt|vols|nums))\\.\\s+).*$",
+        RegexOption.IGNORE_CASE,
+    )
     // Delimiters that introduce a real subtitle (excluding parenthetical/bracket edition or series tags).
-    private val REAL_SUBTITLE_DELIMITER_RE = Regex("(?:\\s*[:—–]\\s*|(?<=[^\\s.]{4})\\.\\s+)")
-    private val TRAILING_PARENS_BRACKETS_RE = Regex("\\s*[(\\[][^)\\]]*[)\\]]")
-    private val LEADING_ARTICLE_RE = Regex("^(?:the|a|an|il|lo|la|i|gli|le|un|uno|una|el|los|las|der|die|das|les)\\s+")
+    private val REAL_SUBTITLE_DELIMITER_RE = Regex(
+        "(?:\\s*[:—–]\\s*|(?<=[^\\s.]{4})(?<!\\b(?:dept|prof|capt|genl|mons|pres|supt|vols|nums))\\.\\s+)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TRAILING_PARENS_BRACKETS_RE = Regex("(?<=\\S)\\s*[(\\[][^)\\]]*[)\\]]")
+    // Unambiguous leading articles across en/it/es/fr/de (excludes "i" and "die" which collide with English words).
+    private val LEADING_ARTICLE_RE = Regex("^(?:the|a|an|il|lo|la|gli|le|un|uno|una|el|los|las|der|das|les|des|ein|eine)\\s+")
     private val GENERIC_SUBTITLES = setOf(
         "novel", "memoir", "biography", "autobiography", "stories", "short stories",
         "poems", "poetry", "essays", "play", "plays", "romanzo", "novela", "racconti",
         "cuentos", "thriller", "mystery", "fable", "trilogy", "chronicle", "chronicles",
+        "unabridged", "abridged", "illustrated", "illustrated edition", "anniversary edition",
     )
     private val COMBINING_MARKS_RE = Regex("\\p{Mn}+")
     private val HTML_TAG_RE = Regex("<[^>]+>")
@@ -32,6 +41,12 @@ object BookTextMatcher {
     private val EDITION_SUFFIX_RE = Regex("\\s*(?:adapted\\s+for\\s+young\\s+(?:adults|readers)|young\\s+readers'?\\s+edition|anniversary\\s+edition|illustrated\\s+edition|graphic\\s+novel\\s+adaptation).*$", RegexOption.IGNORE_CASE)
     private val AUTHOR_SPLIT_RE = Regex("\\s*(?:,|;|&|\\band\\b)\\s*", RegexOption.IGNORE_CASE)
     private val AUTHOR_SUFFIXES = setOf("jr", "sr", "ii", "iii", "iv")
+    private val ROMAN_NUMERALS = mapOf(
+        "i" to 1, "ii" to 2, "iii" to 3, "iv" to 4, "v" to 5,
+        "vi" to 6, "vii" to 7, "viii" to 8, "ix" to 9, "x" to 10,
+        "xi" to 11, "xii" to 12, "xiii" to 13, "xiv" to 14, "xv" to 15,
+        "xvi" to 16, "xvii" to 17, "xviii" to 18, "xix" to 19, "xx" to 20,
+    )
 
     private val SPAM_OR_BOX_SET_RE = Regex(
         """(?i)\b(box\s*set|boxed\s*set|complete\s+(?:series|trilogy|collection|works|novels|stories)|""" +
@@ -45,9 +60,9 @@ object BookTextMatcher {
 
     private val STOP_WORDS = setOf(
         "the", "and", "for", "with", "from", "into", "that", "this", "your", "about",
-        "book", "novel", "story", "stories", "edition", "volume", "part", "series",
+        "book", "novel", "story", "stories", "edition", "series",
         "della", "delle", "degli", "dello", "nella", "nelle", "con", "per", "una",
-        "del", "las", "los", "una", "por", "para", "con",
+        "del", "las", "los", "por", "para",
     )
 
     fun isAllAscii(s: CharSequence): Boolean {
@@ -207,6 +222,58 @@ object BookTextMatcher {
     }
 
     /**
+     * Canonical clean ISBN-10 or ISBN-13 string (uppercase, hyphens/spaces stripped, valid format & checksum),
+     * or empty string if invalid (e.g., StoryGraph UIDs or malformed strings).
+     */
+    fun cleanIsbn(raw: String): String {
+        val cleaned = raw.trim().removePrefix("=\"").removeSuffix("\"")
+        if (cleaned.isEmpty()) return ""
+        val digits = StringBuilder(13)
+        for (i in 0 until cleaned.length) {
+            val c = cleaned[i]
+            when {
+                c in '0'..'9' -> digits.append(c)
+                (c == 'X' || c == 'x') && digits.length == 9 -> digits.append('X')
+                c == '-' || c == ' ' -> Unit
+                else -> return "" // Reject non-ISBN tokens like StoryGraph UIDs
+            }
+        }
+        val s = digits.toString()
+        return when (s.length) {
+            10 -> if (isValidIsbn10(s)) s else ""
+            13 -> if ((s.startsWith("978") || s.startsWith("979")) && isValidIsbn13(s)) s else ""
+            else -> ""
+        }
+    }
+
+    private fun isValidIsbn10(isbn: String): Boolean {
+        if (isbn.length != 10) return false
+        var sum = 0
+        for (i in 0 until 10) {
+            val c = isbn[i]
+            val v = when {
+                c in '0'..'9' -> c - '0'
+                i == 9 && c == 'X' -> 10
+                else -> return false
+            }
+            sum += v * (10 - i)
+        }
+        return sum % 11 == 0
+    }
+
+    private fun isValidIsbn13(isbn: String): Boolean {
+        if (isbn.length != 13) return false
+        var sum = 0
+        for (i in 0 until 13) {
+            val c = isbn[i]
+            if (c !in '0'..'9') return false
+            val v = c - '0'
+            sum += if (i % 2 == 0) v else v * 3
+        }
+        return sum % 10 == 0
+    }
+
+    /**
      * Canonical ISBN core string:
      * - ISBN-10 -> first 9 digits
      * - ISBN-13 starting with `978` -> digits 3..11 (9 digits, matches ISBN-10 core)
@@ -258,31 +325,86 @@ object BookTextMatcher {
     }
 
     /**
-     * Author-aware same-work check. Does NOT allow short substrings like "dune" to match
-     * "dunemessiah" (fixes Bug #2!), while supporting cross-language aliases, slight spelling
-     * variants, and same-author Romance↔English cognate titles.
+     * Extracts ordered Arabic integers and standalone Roman numerals (`i..xx`) from the
+     * core title (after removing parenthetical series tags like `(Series #1)`).
+     * Excludes a standalone leading `"i"` at token index 0 so English pronoun titles
+     * (`"I, Robot"`, `"I Am Legend"`) are not mistaken for Roman numeral 1.
+     */
+    fun extractOrdinalSignature(title: String): List<Int> {
+        if (title.isBlank()) return emptyList()
+        val withoutSeries = PAREN_SERIES_RE.replace(title, "")
+        val norm = normalizeSpaceLower(withoutSeries)
+        if (norm.isEmpty()) return emptyList()
+        val tokens = norm.split(' ')
+        val out = ArrayList<Int>(4)
+        for (idx in tokens.indices) {
+            val tok = tokens[idx]
+            if (tok.isEmpty()) continue
+            val asInt = tok.toIntOrNull()
+            if (asInt != null) {
+                out.add(asInt)
+                continue
+            }
+            if (tok == "i" && idx == 0) continue
+            ROMAN_NUMERALS[tok]?.let { out.add(it) }
+        }
+        return out
+    }
+
+    /**
+     * Tier 1 — Strict library identity check used when importing CSVs or adding books to the user's shelf.
+     * Never uses fuzzy edit distance or partial word overlap so distinct books in a series
+     * (e.g. "Adventures/Memoirs/Return of...", "Part I" vs "Part II") are never silently dropped.
+     *
+     * @param requireSubtitleMatch when true (e.g., both records carry distinct valid ISBNs),
+     *   also requires non-generic subtitles to match exactly.
+     */
+    fun isSameLibraryTitle(
+        titleA: String,
+        titleB: String,
+        requireSubtitleMatch: Boolean = false,
+    ): Boolean {
+        val keyA = normalizeTitleKey(titleA)
+        val keyB = normalizeTitleKey(titleB)
+        if (keyA.isEmpty() || keyB.isEmpty()) return false
+        if (extractOrdinalSignature(titleA) != extractOrdinalSignature(titleB)) return false
+        if (hasConflictingSubtitles(titleA, titleB)) return false
+        if (requireSubtitleMatch) {
+            return normalizeDistinctTitleKey(titleA) == normalizeDistinctTitleKey(titleB)
+        }
+        return keyA == keyB || normalizeFullTitle(titleA) == normalizeFullTitle(titleB)
+    }
+
+    /**
+     * Tier 2 — Cross-edition / cross-language work identity check (for discovery deduplication,
+     * graph matching, and cover/edition matching). Guards against installment/ordinal mismatches,
+     * conflicting subtitles, and same-language partial series overlap while supporting genuine
+     * cross-language cognate translations and close transliteration variants.
      */
     fun isSameWorkTitle(titleA: String, titleB: String): Boolean {
         val keyA = normalizeTitleKey(titleA)
         val keyB = normalizeTitleKey(titleB)
         if (keyA.isEmpty() || keyB.isEmpty()) return false
+        if (extractOrdinalSignature(titleA) != extractOrdinalSignature(titleB)) return false
         if (hasConflictingSubtitles(titleA, titleB)) return false
         if (keyA == keyB) return true
 
-        // Exact token-level match when one has a subtitle and the other doesn't
         val fullA = normalizeFullTitle(titleA)
         val fullB = normalizeFullTitle(titleB)
         if (fullA == fullB) return true
 
-        // Close spelling match for long titles (e.g., transliterations) without colliding short titles
-        if (keyA.length >= 6 && keyB.length >= 6 && isCloseTitleSpell(keyA, keyB)) {
+        val wordsA = contentWords(SUBTITLE_SPLIT_RE.replace(PAREN_SERIES_RE.replace(titleA, ""), ""))
+        val wordsB = contentWords(SUBTITLE_SPLIT_RE.replace(PAREN_SERIES_RE.replace(titleB, ""), ""))
+
+        // Close spelling match for long titles (e.g. transliterations) without merging distinct tokens
+        if (keyA.length >= 6 && keyB.length >= 6 &&
+            wordsA.size == wordsB.size &&
+            isCloseTitleSpell(keyA, keyB)
+        ) {
             return true
         }
 
-        // High Jaccard overlap or Romance↔English cognate match on content words
-        // (both require >= 2 content words on each side so "Dune" never matches "Dune Messiah")
-        val wordsA = contentWords(SUBTITLE_SPLIT_RE.replace(PAREN_SERIES_RE.replace(titleA, ""), ""))
-        val wordsB = contentWords(SUBTITLE_SPLIT_RE.replace(PAREN_SERIES_RE.replace(titleB, ""), ""))
+        // High Jaccard overlap or cross-lingual bijective cognate match on content words
         if (wordsA.size >= 2 && wordsB.size >= 2) {
             val inter = wordsA.count { it in wordsB }
             val union = wordsA.size + wordsB.size - inter
@@ -299,8 +421,11 @@ object BookTextMatcher {
     internal fun isCloseTitleSpell(a: String, b: String): Boolean {
         if (a == b) return true
         if (extractDigits(a) != extractDigits(b)) return false
-        if (kotlin.math.abs(a.length - b.length) > 4) return false
-        return levenshteinSimilarity(a, b) >= 0.84
+        val maxDist = if (minOf(a.length, b.length) < 12) 1 else 2
+        if (kotlin.math.abs(a.length - b.length) > maxDist) return false
+        val dist = levenshteinDistance(a, b)
+        val maxLen = maxOf(a.length, b.length)
+        return dist <= maxDist && (1.0 - dist.toDouble() / maxLen) >= 0.90
     }
 
     private fun extractDigits(s: String): String {
@@ -320,26 +445,70 @@ object BookTextMatcher {
         return sb.toString()
     }
 
+    /**
+     * Cross-lingual bijective cognate check.
+     * Requires near-complete 1-to-1 coverage of the LONGER title (`>= 0.85`), at least one
+     * strong cognate, and at least one non-identical cognate pair (`wa != wb`) so same-language
+     * partial overlaps (such as two books in the same series) never collide.
+     */
     internal fun isCognateTitleMatch(wordsA: Set<String>, wordsB: Set<String>): Boolean {
-        val longA = wordsA.filter { it.length >= 4 }
-        val longB = wordsB.filter { it.length >= 4 }
-        if (longA.size < 2 || longB.size < 2) return false
+        val listA = wordsA.toList()
+        val listB = wordsB.toList()
+        if (listA.size < 2 || listB.size < 2) return false
+        if (kotlin.math.abs(listA.size - listB.size) > 1) return false
+
+        val usedB = BooleanArray(listB.size)
+        var matched = 0
         var strongMatches = 0
-        var weakMatches = 0
-        for (wa in longA) {
-            when {
-                longB.any { isStrongCognate(wa, it) } -> {
+        var nonIdenticalMatches = 0
+
+        // Pass 1: exact matches first so identical tokens pair 1-to-1 cleanly.
+        val matchedA = BooleanArray(listA.size)
+        for (i in listA.indices) {
+            val wa = listA[i]
+            for (j in listB.indices) {
+                if (!usedB[j] && wa == listB[j]) {
+                    usedB[j] = true
+                    matchedA[i] = true
+                    matched++
                     strongMatches++
-                    weakMatches++
-                }
-                longB.any { isWeakCognate(wa, it) } -> {
-                    weakMatches++
+                    break
                 }
             }
         }
-        val minWords = minOf(longA.size, longB.size)
-        return (strongMatches >= 1 && weakMatches >= 2 && weakMatches.toDouble() / minWords >= 0.65) ||
-            (strongMatches >= 2 && strongMatches.toDouble() / minWords >= 0.60)
+
+        // Pass 2: best non-identical cognate match per remaining word.
+        for (i in listA.indices) {
+            if (matchedA[i]) continue
+            val wa = listA[i]
+            var bestJ = -1
+            var bestStrong = false
+            var bestSim = -1.0
+            for (j in listB.indices) {
+                if (usedB[j]) continue
+                val wb = listB[j]
+                val strong = isStrongCognate(wa, wb)
+                val weak = strong || isWeakCognate(wa, wb)
+                if (!weak) continue
+                val sim = levenshteinSimilarity(wa, wb)
+                if (bestJ < 0 || (strong && !bestStrong) || (strong == bestStrong && sim > bestSim)) {
+                    bestJ = j
+                    bestStrong = strong
+                    bestSim = sim
+                }
+            }
+            if (bestJ >= 0) {
+                usedB[bestJ] = true
+                matchedA[i] = true
+                matched++
+                nonIdenticalMatches++
+                if (bestStrong) strongMatches++
+            }
+        }
+
+        if (nonIdenticalMatches == 0 || strongMatches == 0) return false
+        val maxWords = maxOf(listA.size, listB.size)
+        return matched.toDouble() / maxWords >= 0.85
     }
 
     private fun commonPrefixLength(a: String, b: String): Int {
@@ -349,9 +518,8 @@ object BookTextMatcher {
         return i
     }
 
-    private fun levenshteinSimilarity(a: String, b: String): Double {
-        val maxLen = maxOf(a.length, b.length)
-        if (maxLen == 0) return 1.0
+    private fun levenshteinDistance(a: String, b: String): Int {
+        if (a == b) return 0
         val prev = IntArray(b.length + 1) { it }
         val curr = IntArray(b.length + 1)
         for (i in 1..a.length) {
@@ -362,7 +530,13 @@ object BookTextMatcher {
             }
             System.arraycopy(curr, 0, prev, 0, b.length + 1)
         }
-        return 1.0 - (prev[b.length].toDouble() / maxLen)
+        return prev[b.length]
+    }
+
+    private fun levenshteinSimilarity(a: String, b: String): Double {
+        val maxLen = maxOf(a.length, b.length)
+        if (maxLen == 0) return 1.0
+        return 1.0 - (levenshteinDistance(a, b).toDouble() / maxLen)
     }
 
     private fun isStrongCognate(a: String, b: String): Boolean {
@@ -375,7 +549,23 @@ object BookTextMatcher {
     private fun isWeakCognate(a: String, b: String): Boolean {
         if (isStrongCognate(a, b)) return true
         val prefix = commonPrefixLength(a, b)
-        return minOf(a.length, b.length) >= 5 && prefix >= 2 && levenshteinSimilarity(a, b) >= 0.55
+        if (minOf(a.length, b.length) < 4 || prefix < 2) return false
+        return levenshteinSimilarity(a, b) >= 0.55 || lcsRatio(a, b) >= 0.60
+    }
+
+    private fun lcsRatio(a: String, b: String): Double {
+        val maxLen = maxOf(a.length, b.length)
+        if (maxLen == 0) return 1.0
+        val prev = IntArray(b.length + 1)
+        val curr = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curr[0] = 0
+            for (j in 1..b.length) {
+                curr[j] = if (a[i - 1] == b[j - 1]) prev[j - 1] + 1 else maxOf(prev[j], curr[j - 1])
+            }
+            System.arraycopy(curr, 0, prev, 0, b.length + 1)
+        }
+        return prev[b.length].toDouble() / maxLen
     }
 
     fun isSameAuthor(authorA: String, authorB: String): Boolean {
@@ -386,17 +576,31 @@ object BookTextMatcher {
             val surA = authorSurname(sa)
             if (surA.length < 2) continue
             val normA = normalizeAuthorKey(sa)
-            val firstA = normA.firstOrNull()
+            val givenA = firstGivenToken(normA, surA)
             for (sb in segsB) {
                 val surB = authorSurname(sb)
                 if (surA != surB) continue
                 val normB = normalizeAuthorKey(sb)
                 if (normA == normB) return true
-                val firstB = normB.firstOrNull()
-                if (firstA == null || firstB == null || firstA == firstB) return true
+                val givenB = firstGivenToken(normB, surB)
+                if (givenA.isEmpty() || givenB.isEmpty()) return true
+                if (givenA == givenB) return true
+                // Allow initial-only match ONLY when at least one side is actually a 1-char initial
+                if ((givenA.length == 1 && givenB.startsWith(givenA)) ||
+                    (givenB.length == 1 && givenA.startsWith(givenB))
+                ) {
+                    return true
+                }
             }
         }
         return false
+    }
+
+    private fun firstGivenToken(normalizedAuthor: String, surname: String): String {
+        val parts = normalizedAuthor.split(' ').filter { it.isNotEmpty() && it !in AUTHOR_SUFFIXES }
+        if (parts.size <= 1) return ""
+        val first = parts.first()
+        return if (first == surname && parts.size == 2) parts[1] else first
     }
 
     fun stripHtmlPreservingParagraphs(raw: String): String {
@@ -415,20 +619,28 @@ object BookTextMatcher {
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&nbsp;", " ")
-        // Preserve intentional line breaks while collapsing horizontal whitespace (fixes cleanReview bug!)
-        return plain
-            .replace("\r\n", "\n")
-            .replace("\r", "\n")
-            .split('\n')
-            .map { line -> MULTI_SPACE_RE.replace(line.trim(), " ") }
-            .joinToString("\n")
-            .replace(Regex("\n{3,}"), "\n\n")
-            .trim()
+        return MULTI_NEWLINE_RE.replace(
+            plain
+                .replace("\r\n", "\n")
+                .replace("\r", "\n")
+                .split('\n')
+                .joinToString("\n") { line -> MULTI_SPACE_RE.replace(line.trim(), " ") },
+            "\n\n",
+        ).trim()
     }
 
     fun formatDateSortable(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return ""
-        return trimmed.replace('/', '-')
+        val normalized = trimmed.replace('/', '-')
+        val parts = normalized.split('-')
+        if (parts.size == 3 && parts[0].length == 4 && parts[0].all { it in '0'..'9' }) {
+            val m = parts[1].toIntOrNull()
+            val d = parts[2].toIntOrNull()
+            if (m != null && d != null && m in 1..12 && d in 1..31) {
+                return "%s-%02d-%02d".format(parts[0], m, d)
+            }
+        }
+        return normalized
     }
 }

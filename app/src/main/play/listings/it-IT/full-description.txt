@@ -6,7 +6,7 @@ Costruisci la tua libreria personale
 • Confronta i libri testa a testa con duelli Glicko
 • Posiziona un nuovo libro in pochi tocchi con Posizionamento Rapido
 • Filtra tra Letti, In lettura, Da leggere e Abbandonati
-• Importa la cronologia direttamente dal CSV di StoryGraph
+• Importa la cronologia direttamente dal CSV di StoryGraph ed esporta/ripristina backup JSON della libreria
 
 Scopri la tua prossima lettura in privato
 • Esplora il tuo DNA letterario: temi preferiti, autori e segnali negativi
@@ -15,4 +15,4 @@ Scopri la tua prossima lettura in privato
 • Cerca copertine, edizioni localizzate e anteprime Google Play Libri su Open Library, Apple Books e Google Books
 
 Privata per scelta
-Libreria, classifiche e note restano sul tuo dispositivo senza account né tracciamento.
+Libreria, classifiche e note restano sul tuo dispositivo senza account né tracciamento. L'accesso alla rete è usato solo per ricerca online, copertine e anteprime opzionali (disattivabili con Solo offline nelle Impostazioni).

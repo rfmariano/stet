@@ -16,6 +16,14 @@ import it.rfmariano.stet.model.ReadingStatus
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+
+data class LiveRefreshResult(
+    val recommendations: List<DiscoveryRecommendation>,
+    val remoteUpdated: Boolean,
+)
 
 data class TbrRankedBook(
     val book: Book,
@@ -64,11 +72,12 @@ object DiscoveryEngine {
             emptySet()
         }
 
+        val tagWeights = preferenceModel.precomputeTagWeights(graph.tagVocab)
         val targetPool = max(limit * 3, 40)
         val stage1 = ArrayList<ScoredNode>(targetPool * 2)
         val stage2Candidates = ArrayList<Int>()
 
-        // Stage 1: strong CF signal nodes first (P2)
+        // Stage 1: strong CF signal nodes first
         for (i in 0 until graph.size) {
             val node = graph.nodeAt(i)
             if (node.isBoxSetOrNoise) continue
@@ -78,8 +87,8 @@ object DiscoveryEngine {
 
             val rawCf = cfResult.scores[i]
             if (rawCf > 0.005) {
-                val total = computeNodeScore(node, graph, i, rawCf, preferenceModel, seriesGuard)
-                stage1.add(ScoredNode(i, total, rawCf))
+                val total = computeNodeScore(node, graph, i, rawCf, preferenceModel, tagWeights, seriesGuard)
+                stage1.add(ScoredNode(i, total))
             } else {
                 stage2Candidates.add(i)
             }
@@ -90,8 +99,8 @@ object DiscoveryEngine {
             for (i in stage2Candidates) {
                 val node = graph.nodeAt(i)
                 val rawCf = cfResult.scores[i]
-                val total = computeNodeScore(node, graph, i, rawCf, preferenceModel, seriesGuard)
-                stage1.add(ScoredNode(i, total, rawCf))
+                val total = computeNodeScore(node, graph, i, rawCf, preferenceModel, tagWeights, seriesGuard)
+                stage1.add(ScoredNode(i, total))
             }
         }
 
@@ -193,8 +202,13 @@ object DiscoveryEngine {
             } else {
                 0.0
             }
+            val awardBonus = if (rec.isAwardWinner) 0.08 else 0.0
             val nextBonus = if (seriesGuard.isNextInstallment(rec.series, rec.seriesPosition)) 0.35 else 0.0
-            val newRaw = rawCf * 1.65 + pref * 0.72 + bayes + nextBonus
+            val newRaw = if (rec.isLiveSource && nodeIdx < 0) {
+                pref * 0.85 + 0.15 + awardBonus + nextBonus
+            } else {
+                rawCf * 1.65 + pref * 0.72 + bayes + awardBonus + nextBonus
+            }
             rescored.add(
                 rec.copy(
                     rawScore = newRaw,
@@ -227,13 +241,13 @@ object DiscoveryEngine {
             if (deduplicator.isOwnedOrDismissed(rec.title, rec.author, rec.isbn, rec.workKey, rec.cfNodeIndex)) {
                 continue
             }
-            val key = "${BookTextMatcher.normalizeDistinctTitleKey(rec.title)}|${BookTextMatcher.authorSurname(rec.author)}"
+            val key = canonicalDedupKey(rec.title, rec.author)
             merged[key] = rec
         }
 
         for (live in liveResults) {
             if (deduplicator.isOwnedOrDismissed(live.title, live.author, live.isbn, live.workKey)) continue
-            val key = "${BookTextMatcher.normalizeDistinctTitleKey(live.title)}|${BookTextMatcher.authorSurname(live.author)}"
+            val key = canonicalDedupKey(live.title, live.author)
             val existing = merged[key]
             if (existing != null) {
                 merged[key] = existing.copy(
@@ -288,7 +302,27 @@ object DiscoveryEngine {
         dismissals: List<DismissedRecommendation>,
         source: BookDiscoverySource,
         limit: Int = 24,
-    ): List<DiscoveryRecommendation> {
+    ): List<DiscoveryRecommendation> = refreshLiveDiscoveryWithStatus(
+        books = books,
+        graph = graph,
+        cfResult = cfResult,
+        preferenceModel = preferenceModel,
+        topTags = topTags,
+        dismissals = dismissals,
+        source = source,
+        limit = limit,
+    ).recommendations
+
+    suspend fun refreshLiveDiscoveryWithStatus(
+        books: List<Book>,
+        graph: TasteGraph?,
+        cfResult: CfScoringResult?,
+        preferenceModel: SignedPreferenceModel,
+        topTags: List<String>,
+        dismissals: List<DismissedRecommendation>,
+        source: BookDiscoverySource,
+        limit: Int = 24,
+    ): LiveRefreshResult = coroutineScope {
         val langProfile = LanguageDetector.inferUserProfile(books)
         val cfPicks = if (graph != null && cfResult != null) {
             generateGraphRecommendations(
@@ -304,18 +338,27 @@ object DiscoveryEngine {
             emptyList()
         }
 
-        val localizedCf = EditionLocalizer.localizeRecommendations(
-            recommendations = cfPicks,
-            targetLanguage = langProfile.primaryLanguage,
-            source = source,
-            maxToLocalize = 10,
-        )
-
-        val liveResults = ArrayList<BookSearchResult>()
-        for (tag in topTags.take(2)) {
-            val subjectQuery = ThemeTaxonomy.formatTagLabel(tag)
-            liveResults.addAll(source.searchBySubject(subjectQuery, limit = 8, language = langProfile.primaryLanguage))
+        val localizedDeferred = async {
+            EditionLocalizer.localizeRecommendations(
+                recommendations = cfPicks,
+                targetLanguage = langProfile.primaryLanguage,
+                source = source,
+                maxToLocalize = 10,
+            )
         }
+        val subjectDeferreds = topTags.take(2).map { tag ->
+            async {
+                val subjectQuery = ThemeTaxonomy.formatTagLabel(tag)
+                source.searchBySubject(subjectQuery, limit = 8, language = langProfile.primaryLanguage)
+            }
+        }
+
+        val localizedCf = localizedDeferred.await()
+        val liveResults = subjectDeferreds.awaitAll().flatten()
+        val anyLocalized = localizedCf.indices.any { i ->
+            i < cfPicks.size && localizedCf[i] !== cfPicks[i]
+        }
+        val remoteUpdated = liveResults.isNotEmpty() || anyLocalized
 
         val merged = mergeCfAndLiveCandidates(
             cfCandidates = localizedCf,
@@ -325,7 +368,10 @@ object DiscoveryEngine {
             dismissals = dismissals,
             matchedNodeByBookId = cfResult?.matchedNodeByBookId.orEmpty(),
         )
-        return DiversityReranker.selectDiverse(merged, limit = limit)
+        LiveRefreshResult(
+            recommendations = DiversityReranker.selectDiverse(merged, limit = limit),
+            remoteUpdated = remoteUpdated,
+        )
     }
 
     /**
@@ -345,14 +391,15 @@ object DiscoveryEngine {
             val nodeIdx = cfResult?.matchedNodeByBookId?.get(book.id) ?: graph?.matchBook(book) ?: -1
             val node = if (nodeIdx >= 0 && graph != null) graph.nodeAt(nodeIdx) else null
             val tags = LinkedHashSet<String>()
-            book.tags.forEach { tags.add(it.trim().lowercase().replace(' ', '-')) }
+            book.tags.forEach { tags.add(ThemeTaxonomy.normalizeTag(it)) }
             if (nodeIdx >= 0 && graph != null) graph.forEachTag(nodeIdx) { tags.add(it) }
             val isNf = node?.isNonFiction ?: ThemeTaxonomy.inferIsNonFiction(tags, book.title)
             val year = book.firstPublishYear.takeIf { it != 0 } ?: (node?.firstPublishYear ?: 0)
             val rawCf = if (nodeIdx >= 0 && cfResult != null) cfResult.scores[nodeIdx] else 0.0
             val pref = preferenceModel.scoreFeatures(tags, book.author, isNf, year)
             val bayes = if (node != null) bayesianQualityPrior(node.avgRating, node.ratingsCount) else 0.0
-            val score = rawCf * 1.65 + pref * 0.72 + bayes
+            val awardBonus = if (node?.isAwardWinner == true) 0.08 else 0.0
+            val score = rawCf * 1.65 + pref * 0.72 + bayes + awardBonus
 
             val bestSeed = if (nodeIdx >= 0 && cfResult != null) cfResult.bestSeedTitle[nodeIdx] else null
             val reason = when {
@@ -392,10 +439,17 @@ object DiscoveryEngine {
         nodeIdx: Int,
         rawCf: Double,
         preferenceModel: SignedPreferenceModel,
+        tagWeights: DoubleArray,
         seriesGuard: SeriesGuard,
     ): Double {
-        val tags = graph.tagsOf(nodeIdx)
-        val pref = preferenceModel.scoreFeatures(tags, node.author, node.isNonFiction, node.firstPublishYear)
+        val pref = preferenceModel.scoreGraphNode(
+            graph = graph,
+            nodeIdx = nodeIdx,
+            tagWeights = tagWeights,
+            author = node.author,
+            isNonFiction = node.isNonFiction,
+            firstPublishYear = node.firstPublishYear,
+        )
         val bayes = bayesianQualityPrior(node.avgRating, node.ratingsCount)
         val awardBonus = if (node.isAwardWinner) 0.08 else 0.0
         val nextBonus = if (seriesGuard.isNextInstallment(node.series, node.seriesPosition)) 0.35 else 0.0
@@ -419,7 +473,7 @@ object DiscoveryEngine {
         }
         DiscoveryFilter.AWARD_WINNERS -> node.isAwardWinner
         DiscoveryFilter.CLASSICS -> {
-            if (node.firstPublishYear in 1..1975) return true
+            if (node.firstPublishYear != 0 && node.firstPublishYear <= 1975) return true
             var hasClassic = false
             graph.forEachTag(nodeIdx) { if (it == "classics") hasClassic = true }
             hasClassic
@@ -437,6 +491,7 @@ object DiscoveryEngine {
         var chCount = 0
         for (b in read) {
             val idx = matched[b.id] ?: continue
+            if (idx < 0) continue
             if (graph.nodeAt(idx).isChildrensOrMg) chCount++
         }
         return chCount >= 2 && chCount.toDouble() / read.size >= 0.25
@@ -463,15 +518,19 @@ object DiscoveryEngine {
         return "Recommended by Taste Graph"
     }
 
+    internal fun canonicalDedupKey(title: String, author: String): String {
+        val surnames = BookTextMatcher.authorSurnames(author).sorted().joinToString(",")
+        return "${BookTextMatcher.normalizeDistinctTitleKey(title)}|$surnames"
+    }
+
     internal fun scoreToMatchPercent(rawScore: Double): Int {
-        // Maps rawScore in [-0.5 .. 2.2] smoothly into [52 .. 99]
+        // Maps rawScore in [-0.35 .. 1.90] smoothly into [52 .. 99]
         val normalized = ((rawScore + 0.35) / 2.25).coerceIn(0.0, 1.0)
-        return (52 + normalized * 47.0).roundToInt().coerceIn(50, 99)
+        return (52 + normalized * 47.0).roundToInt()
     }
 
     private data class ScoredNode(
         val index: Int,
         val score: Double,
-        val rawCf: Double,
     )
 }
