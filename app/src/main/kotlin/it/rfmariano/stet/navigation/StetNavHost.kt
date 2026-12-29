@@ -69,12 +69,15 @@ import it.rfmariano.stet.ui.duel.DuelScreen
 import it.rfmariano.stet.ui.duel.DuelViewModel
 import it.rfmariano.stet.ui.modals.AddBookSheet
 import it.rfmariano.stet.ui.modals.StoryGraphImportSheet
+import it.rfmariano.stet.ui.settings.BackupEvent
 import it.rfmariano.stet.ui.settings.SettingsScreen
 import it.rfmariano.stet.ui.settings.SettingsViewModel
 import it.rfmariano.stet.ui.shelf.ShelfScreen
 import it.rfmariano.stet.ui.shelf.ShelfViewModel
 import it.rfmariano.stet.ui.theme.StetIcons
-import java.time.LocalDate
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
@@ -191,14 +194,6 @@ fun StetNavHost(
         settingsViewModel.exportBackupToUri(
             contentResolver = context.contentResolver,
             uri = uri,
-            onSuccess = { summary ->
-                showMessage(
-                    resources.getString(R.string.snack_backup_exported, summary.bookCount, summary.comparisonCount),
-                )
-            },
-            onError = {
-                showMessage(resources.getString(R.string.snack_backup_export_failed))
-            },
         )
     }
 
@@ -206,18 +201,35 @@ fun StetNavHost(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        settingsViewModel.importBackupFromUri(
+        settingsViewModel.inspectBackupFromUri(
             contentResolver = context.contentResolver,
             uri = uri,
-            onSuccess = { summary ->
-                showMessage(
-                    resources.getString(R.string.snack_backup_restored, summary.bookCount, summary.comparisonCount),
-                )
-            },
-            onError = {
-                showMessage(resources.getString(R.string.snack_backup_restore_failed))
-            },
         )
+    }
+
+    val backupUiState by settingsViewModel.backupUiState.collectAsStateWithLifecycle()
+    LaunchedEffect(backupUiState.event) {
+        val event = backupUiState.event ?: return@LaunchedEffect
+        val message = when (event) {
+            is BackupEvent.Exported -> resources.getString(
+                R.string.snack_backup_exported,
+                event.summary.bookCount,
+                event.summary.comparisonCount,
+            )
+            BackupEvent.ExportFailed -> resources.getString(R.string.snack_backup_export_failed)
+            BackupEvent.AlreadyCurrent -> resources.getString(R.string.snack_backup_already_current)
+            is BackupEvent.Restored -> resources.getString(
+                R.string.snack_backup_restored,
+                event.summary.bookCount,
+                event.summary.comparisonCount,
+            )
+            BackupEvent.RestoreInvalid -> resources.getString(R.string.snack_backup_invalid)
+            BackupEvent.RestoreFailed -> resources.getString(R.string.snack_backup_restore_failed)
+            BackupEvent.Erased -> resources.getString(R.string.snack_library_erased)
+            BackupEvent.EraseFailed -> resources.getString(R.string.snack_library_erase_failed)
+        }
+        settingsViewModel.consumeBackupEvent(event)
+        showMessage(message)
     }
 
     CompositionLocalProvider(LocalCoverSource provides effectiveCoverSource) {
@@ -277,33 +289,30 @@ fun StetNavHost(
                     }
 
                     entry<StetNavKey.Settings> {
+                        val uiPrefs by settingsViewModel.uiPreferences.collectAsStateWithLifecycle()
                         val hasLibraryData by settingsViewModel.hasLibraryData.collectAsStateWithLifecycle()
+                        val isDemoMode by settingsViewModel.isDemoMode.collectAsStateWithLifecycle()
                         val isSyncingCovers by settingsViewModel.isSyncingCovers.collectAsStateWithLifecycle()
                         val isTestingKey by settingsViewModel.isTestingKey.collectAsStateWithLifecycle()
-                        val backupTransferMode by settingsViewModel.backupTransferMode.collectAsStateWithLifecycle()
                         val isImportingCsv by settingsViewModel.isImportingCsv.collectAsStateWithLifecycle()
                         SettingsScreen(
                             settings = appSettings,
+                            uiPreferences = uiPrefs,
                             hasLibraryData = hasLibraryData,
+                            isDemoMode = isDemoMode,
                             isSyncingCovers = isSyncingCovers,
                             isTestingKey = isTestingKey,
-                            backupTransferMode = backupTransferMode,
                             isImportingCsv = isImportingCsv,
+                            backupUiState = backupUiState,
                             onBack = { navigateBack() },
-                            onOpenImportSheet = { showImportSheet = true },
-                            onExportBackup = {
-                                backupExportLauncher.launch("stet-backup-${LocalDate.now()}.json")
-                            },
-                            onImportBackup = {
-                                backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                            },
-                            onSyncMissingCovers = {
-                                settingsViewModel.syncMissingCovers { count ->
-                                    showMessage(resources.getQuantityString(R.plurals.snack_covers_synced, count, count))
-                                }
-                            },
+                            onThemeModeChange = settingsViewModel::setThemeMode,
+                            onAmoledBlackToggle = settingsViewModel::setAmoledBlack,
+                            onDynamicColorToggle = settingsViewModel::setDynamicColor,
+                            onLanguageChange = settingsViewModel::setLanguage,
+                            onDefaultTabChange = settingsViewModel::setDefaultTab,
                             onSearchSourceChange = settingsViewModel::setSearchSource,
                             onCoverSourceChange = settingsViewModel::setCoverSource,
+                            onLiveDiscoveryToggle = settingsViewModel::setLiveDiscoveryEnabled,
                             onGoogleBooksKeySave = settingsViewModel::setGoogleBooksApiKey,
                             onTestGoogleBooksKey = { candidate ->
                                 settingsViewModel.testGoogleBooksKey(candidate) { valid ->
@@ -314,18 +323,27 @@ fun StetNavHost(
                                     )
                                 }
                             },
-                            onLiveDiscoveryToggle = settingsViewModel::setLiveDiscoveryEnabled,
-                            onThemeModeChange = settingsViewModel::setThemeMode,
-                            onDynamicColorToggle = settingsViewModel::setDynamicColor,
-                            onLoadDemoShelf = {
-                                settingsViewModel.loadDemoShelf {
-                                    navigateBack()
+                            onOpenImportSheet = { showImportSheet = true },
+                            onSyncMissingCovers = {
+                                settingsViewModel.syncMissingCovers { count ->
+                                    showMessage(resources.getQuantityString(R.plurals.snack_covers_synced, count, count))
                                 }
                             },
-                            onClearLibrary = {
-                                settingsViewModel.clearLibrary {
-                                    navigateBack()
-                                }
+                            onExportBackup = {
+                                val timestamp = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.ROOT)
+                                    .format(Date())
+                                backupExportLauncher.launch("stet-backup-$timestamp.json")
+                            },
+                            onImportBackup = {
+                                backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            onConfirmRestore = settingsViewModel::confirmRestore,
+                            onDismissRestore = settingsViewModel::dismissRestoreConfirmation,
+                            onRequestEraseLibrary = settingsViewModel::requestEraseLibrary,
+                            onConfirmEraseLibrary = settingsViewModel::confirmEraseLibrary,
+                            onDismissEraseLibrary = settingsViewModel::dismissEraseConfirmation,
+                            onDemoModeToggle = { enabled ->
+                                settingsViewModel.setDemoMode(enabled)
                             },
                         )
                     }

@@ -6,6 +6,7 @@ import coil.ImageLoaderFactory
 import it.rfmariano.stet.data.BookRepository
 import it.rfmariano.stet.data.FileLibraryStorage
 import it.rfmariano.stet.data.TasteGraphStore
+import it.rfmariano.stet.data.UiPreferencesStore
 import it.rfmariano.stet.data.source.AppleBooksClient
 import it.rfmariano.stet.data.source.BookDiscoverySource
 import it.rfmariano.stet.data.source.CompositeBookDiscoverySource
@@ -30,6 +31,7 @@ class StetApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         container = StetContainer(this)
+        container.uiPreferencesStore.applyStoredTheme()
     }
 
     override fun newImageLoader(): ImageLoader {
@@ -53,6 +55,8 @@ class StetApp : Application(), ImageLoaderFactory {
 class StetContainer(app: Application) {
     val okHttpClient: OkHttpClient = HttpJsonClient.createSharedOkHttpClient(app.cacheDir)
     val httpJsonClient: HttpJsonClient = HttpJsonClient(okHttpClient)
+
+    val uiPreferencesStore: UiPreferencesStore = UiPreferencesStore(app)
 
     val repository: BookRepository = BookRepository(
         storage = FileLibraryStorage(File(app.filesDir, "stet_library.json")),

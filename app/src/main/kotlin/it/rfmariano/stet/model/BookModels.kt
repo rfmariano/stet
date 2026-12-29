@@ -31,6 +31,21 @@ enum class ThemeMode {
 }
 
 @Serializable
+enum class LanguageOption(val languageTag: String?) {
+    SYSTEM(null),
+    ENGLISH("en"),
+    ITALIAN("it"),
+    SPANISH("es"),
+}
+
+@Serializable
+enum class DefaultStartTab {
+    SHELF,
+    DUEL,
+    DISCOVER,
+}
+
+@Serializable
 enum class BookSourcePreference {
     OPEN_LIBRARY,
     APPLE_BOOKS,
@@ -105,7 +120,9 @@ data class DismissedRecommendation(
 @Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val amoledBlack: Boolean = false,
     val dynamicColor: Boolean = false,
+    val defaultTab: DefaultStartTab = DefaultStartTab.SHELF,
     val searchSource: BookSourcePreference = BookSourcePreference.OPEN_LIBRARY,
     val coverSource: BookSourcePreference = BookSourcePreference.OPEN_LIBRARY,
     val googleBooksApiKey: String = "",

@@ -7,6 +7,21 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
+data class BackupRecordCounts(
+    val bookCount: Int,
+    val comparisonCount: Int,
+) {
+    val isEmpty: Boolean
+        get() = bookCount == 0 && comparisonCount == 0
+}
+
+data class BackupInspection(
+    val snapshot: LibrarySnapshot,
+    val backupCounts: BackupRecordCounts,
+    val currentCounts: BackupRecordCounts,
+    val hasChanges: Boolean,
+)
+
 /**
  * Pure-JVM codec for Stet JSON library backups.
  * Redacts local API keys and ephemeral caches on export, strictly validates structure/schema version
@@ -90,6 +105,31 @@ object LibraryBackupCodec {
             books = sanitizedBooks,
             comparisons = validComparisons,
             cachedDiscovery = emptyList(),
+            settings = decoded.settings.copy(demoModeEnabled = false),
         )
     }
+
+    fun inspect(rawJson: String, current: LibrarySnapshot): BackupInspection {
+        val decoded = decode(rawJson)
+        val hasChanges = !sameLibraryData(decoded, current)
+        return BackupInspection(
+            snapshot = decoded,
+            backupCounts = BackupRecordCounts(
+                bookCount = decoded.books.size,
+                comparisonCount = decoded.comparisons.size,
+            ),
+            currentCounts = BackupRecordCounts(
+                bookCount = current.books.size,
+                comparisonCount = current.comparisons.size,
+            ),
+            hasChanges = hasChanges,
+        )
+    }
+
+    private fun sameLibraryData(a: LibrarySnapshot, b: LibrarySnapshot): Boolean =
+        a.books.associateBy { it.id } == b.books.associateBy { it.id } &&
+            a.comparisons.associateBy { it.id } == b.comparisons.associateBy { it.id } &&
+            a.dismissedRecommendations.toSet() == b.dismissedRecommendations.toSet() &&
+            a.settings.copy(demoModeEnabled = false, googleBooksApiKey = "") ==
+                b.settings.copy(demoModeEnabled = false, googleBooksApiKey = "")
 }

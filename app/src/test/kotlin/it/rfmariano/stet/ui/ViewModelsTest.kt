@@ -2,6 +2,8 @@ package it.rfmariano.stet.ui
 
 import it.rfmariano.stet.data.BookRepository
 import it.rfmariano.stet.data.InMemoryLibraryStorage
+import it.rfmariano.stet.data.InMemoryUiPreferences
+import it.rfmariano.stet.data.LibraryBackupCodec
 import it.rfmariano.stet.data.source.BookDiscoverySource
 import it.rfmariano.stet.data.source.BookSearchOutcome
 import it.rfmariano.stet.data.source.GoogleBooksClient
@@ -12,12 +14,16 @@ import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.ComparisonOutcome
+import it.rfmariano.stet.model.DefaultStartTab
+import it.rfmariano.stet.model.LanguageOption
 import it.rfmariano.stet.model.LibrarySnapshot
 import it.rfmariano.stet.model.ReadingStatus
 import it.rfmariano.stet.model.ShelfSort
+import it.rfmariano.stet.model.ThemeMode
 import it.rfmariano.stet.ui.detail.BookDetailViewModel
 import it.rfmariano.stet.ui.duel.DuelMode
 import it.rfmariano.stet.ui.duel.DuelViewModel
+import it.rfmariano.stet.ui.settings.BackupEvent
 import it.rfmariano.stet.ui.settings.SettingsViewModel
 import it.rfmariano.stet.ui.shelf.OnlineSearchStatus
 import it.rfmariano.stet.ui.shelf.ShelfViewModel
@@ -215,13 +221,83 @@ class ViewModelsTest {
         )
         val settingsVm = SettingsViewModel(
             repository = repo,
+            uiPreferencesPort = InMemoryUiPreferences(),
             discoverySource = noopSource,
             googleBooksClient = GoogleBooksClient(noNetHttp),
             ioDispatcher = testDispatcher,
+            computeDispatcher = testDispatcher,
         )
 
         var result: Boolean? = null
         settingsVm.testGoogleBooksKey("fake-key") { result = it }
         assertEquals(false, result)
+    }
+
+    @Test
+    fun settingsViewModel_preferencesInspectRestoreEraseAndDemoMode() = runTest(testDispatcher) {
+        val initialBook = Book("1", "Dune", "Frank Herbert", status = ReadingStatus.READ)
+        val repo = BookRepository(
+            InMemoryLibraryStorage(LibrarySnapshot(books = listOf(initialBook))),
+            testDispatcher,
+            backgroundScope,
+        )
+        val uiPrefs = InMemoryUiPreferences()
+        val noNetHttp = HttpJsonClient(
+            OkHttpClient.Builder().addInterceptor { throw AssertionError("Unexpected HTTP") }.build(),
+        )
+        val vm = SettingsViewModel(
+            repository = repo,
+            uiPreferencesPort = uiPrefs,
+            discoverySource = noopSource,
+            googleBooksClient = GoogleBooksClient(noNetHttp),
+            ioDispatcher = testDispatcher,
+            computeDispatcher = testDispatcher,
+        )
+
+        vm.setThemeMode(ThemeMode.DARK)
+        vm.setAmoledBlack(true)
+        vm.setDynamicColor(true)
+        vm.setLanguage(LanguageOption.ITALIAN)
+        vm.setDefaultTab(DefaultStartTab.DISCOVER)
+
+        assertEquals(ThemeMode.DARK, uiPrefs.state.value.themeMode)
+        assertEquals(true, uiPrefs.state.value.amoledBlack)
+        assertEquals(true, uiPrefs.state.value.dynamicColor)
+        assertEquals(LanguageOption.ITALIAN, uiPrefs.state.value.language)
+        assertEquals(DefaultStartTab.DISCOVER, uiPrefs.state.value.defaultTab)
+        assertEquals(true, repo.snapshot.value.settings.amoledBlack)
+        assertEquals(DefaultStartTab.DISCOVER, repo.snapshot.value.settings.defaultTab)
+
+        val sameJson = LibraryBackupCodec.encode(repo.exportSnapshot())
+        vm.inspectBackupJsonForTest(sameJson)
+        assertEquals(BackupEvent.AlreadyCurrent, vm.backupUiState.value.event)
+        vm.consumeBackupEvent(BackupEvent.AlreadyCurrent)
+
+        val backupSnap = LibrarySnapshot(
+            books = listOf(Book("r1", "Piranesi", "Susanna Clarke", status = ReadingStatus.READ)),
+            settings = AppSettings(themeMode = ThemeMode.LIGHT, amoledBlack = false, defaultTab = DefaultStartTab.DUEL),
+        )
+        vm.inspectBackupJsonForTest(LibraryBackupCodec.encode(backupSnap))
+        assertNotNull(vm.backupUiState.value.pendingRestore)
+        assertEquals(1, vm.backupUiState.value.pendingRestore?.backupCounts?.bookCount)
+
+        vm.confirmRestore()
+        assertEquals(listOf("Piranesi"), repo.snapshot.value.books.map { it.title })
+        assertEquals(ThemeMode.LIGHT, uiPrefs.state.value.themeMode)
+        assertEquals(DefaultStartTab.DUEL, uiPrefs.state.value.defaultTab)
+        assertEquals(LanguageOption.ITALIAN, uiPrefs.state.value.language)
+
+        vm.setDemoMode(true)
+        assertEquals(true, vm.isDemoMode.value)
+        assertEquals(true, repo.snapshot.value.books.size > 1)
+        vm.setDemoMode(false)
+        assertEquals(false, vm.isDemoMode.value)
+        assertEquals(listOf("Piranesi"), repo.snapshot.value.books.map { it.title })
+
+        vm.requestEraseLibrary()
+        assertEquals(true, vm.backupUiState.value.showEraseConfirm)
+        vm.confirmEraseLibrary()
+        assertEquals(0, repo.snapshot.value.books.size)
+        assertEquals(BackupEvent.Erased, vm.backupUiState.value.event)
     }
 }

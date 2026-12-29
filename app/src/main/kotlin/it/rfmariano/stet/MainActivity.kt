@@ -1,17 +1,21 @@
 package it.rfmariano.stet
 
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import it.rfmariano.stet.model.ThemeMode
+import it.rfmariano.stet.model.DefaultStartTab
+import it.rfmariano.stet.navigation.HomeTab
 import it.rfmariano.stet.navigation.StetNavHost
 import it.rfmariano.stet.ui.detail.BookDetailViewModel
 import it.rfmariano.stet.ui.discover.DiscoverViewModel
@@ -20,15 +24,14 @@ import it.rfmariano.stet.ui.settings.SettingsViewModel
 import it.rfmariano.stet.ui.shelf.ShelfViewModel
 import it.rfmariano.stet.ui.theme.StetTheme
 import it.rfmariano.stet.ui.theme.isDarkThemeForMode
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 /**
  * Main activity with:
- * - Scoped `themeState` collection (P9: avoids root recompositions on library/search mutations).
- * - Reactive `enableEdgeToEdge(SystemBarStyle)` whenever `ThemeMode` overrides system polarity (Bug #11).
+ * - AppCompat per-app language & day/night support via [UiPreferencesStore].
+ * - Synchronous frame-0 theme, AMOLED black, and default start tab resolution.
+ * - Reactive `enableEdgeToEdge(SystemBarStyle)` whenever `ThemeMode` overrides system polarity.
  */
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
     private lateinit var shelfViewModel: ShelfViewModel
     private lateinit var duelViewModel: DuelViewModel
@@ -38,9 +41,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
 
         val container = (application as StetApp).container
+        container.uiPreferencesStore.applyStoredLanguage()
+        enableEdgeToEdge()
+
         val factory = StetViewModelFactory(container)
         val provider = ViewModelProvider(this, factory)
         shelfViewModel = provider[ShelfViewModel::class.java]
@@ -49,16 +54,20 @@ class MainActivity : ComponentActivity() {
         detailViewModel = provider[BookDetailViewModel::class.java]
         settingsViewModel = provider[SettingsViewModel::class.java]
 
-        val themeFlow = container.repository.snapshot
-            .map { it.settings.themeMode to it.settings.dynamicColor }
-            .distinctUntilChanged()
+        val initialTab = container.uiPreferencesStore.state.value.defaultTab.toHomeTab()
 
         setContent {
-            val themeState by themeFlow.collectAsStateWithLifecycle(
-                initialValue = ThemeMode.SYSTEM to false,
-            )
-            val (themeMode, dynamicColor) = themeState
-            val isDark = isDarkThemeForMode(themeMode)
+            val uiPrefs by container.uiPreferencesStore.state.collectAsStateWithLifecycle()
+            val isLoaded by container.repository.isLoaded.collectAsStateWithLifecycle()
+            val isDark = isDarkThemeForMode(uiPrefs.themeMode)
+
+            LaunchedEffect(isLoaded) {
+                if (isLoaded) {
+                    container.uiPreferencesStore.seedFromAppSettingsIfUnset(
+                        container.repository.snapshot.value.settings,
+                    )
+                }
+            }
 
             LaunchedEffect(isDark) {
                 val barStyle = if (isDark) {
@@ -73,19 +82,31 @@ class MainActivity : ComponentActivity() {
             }
 
             StetTheme(
-                themeMode = themeMode,
-                dynamicColor = dynamicColor,
+                themeMode = uiPrefs.themeMode,
+                dynamicColor = uiPrefs.dynamicColor,
+                amoledBlack = uiPrefs.amoledBlack,
             ) {
+                val windowBg = MaterialTheme.colorScheme.background
+                LaunchedEffect(windowBg) {
+                    window.setBackgroundDrawable(ColorDrawable(windowBg.toArgb()))
+                }
                 StetNavHost(
                     shelfViewModel = shelfViewModel,
                     duelViewModel = duelViewModel,
                     discoverViewModel = discoverViewModel,
                     detailViewModel = detailViewModel,
                     settingsViewModel = settingsViewModel,
+                    initialTab = initialTab,
                 )
             }
         }
     }
+}
+
+private fun DefaultStartTab.toHomeTab(): HomeTab = when (this) {
+    DefaultStartTab.SHELF -> HomeTab.SHELF
+    DefaultStartTab.DUEL -> HomeTab.DUEL
+    DefaultStartTab.DISCOVER -> HomeTab.DISCOVER
 }
 
 class StetViewModelFactory(
@@ -112,6 +133,7 @@ class StetViewModelFactory(
         ) as T
         modelClass.isAssignableFrom(SettingsViewModel::class.java) -> SettingsViewModel(
             repository = container.repository,
+            uiPreferencesPort = container.uiPreferencesStore,
             discoverySource = container.discoverySource,
             googleBooksClient = container.googleBooksClient,
         ) as T
