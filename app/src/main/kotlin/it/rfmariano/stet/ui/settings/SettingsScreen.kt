@@ -31,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -40,7 +39,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -50,6 +48,7 @@ import it.rfmariano.stet.model.AppSettings
 import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.ThemeMode
 import it.rfmariano.stet.ui.components.StetSectionCard
+import it.rfmariano.stet.ui.components.StetSwitchRow
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -58,7 +57,8 @@ fun SettingsScreen(
     hasLibraryData: Boolean,
     isSyncingCovers: Boolean,
     isTestingKey: Boolean,
-    isTransferringBackup: Boolean,
+    backupTransferMode: BackupTransferMode,
+    isImportingCsv: Boolean,
     onBack: () -> Unit,
     onOpenImportSheet: () -> Unit,
     onExportBackup: () -> Unit,
@@ -76,6 +76,10 @@ fun SettingsScreen(
 ) {
     var keyDraft by rememberSaveable(settings.googleBooksApiKey) { mutableStateOf(settings.googleBooksApiKey) }
     var showRestoreConfirm by rememberSaveable { mutableStateOf(false) }
+    var showClearConfirm by rememberSaveable { mutableStateOf(false) }
+    val isTransferringBackup = backupTransferMode != BackupTransferMode.IDLE
+    val isOfflineAll = settings.searchSource == BookSourcePreference.NONE &&
+        settings.coverSource == BookSourcePreference.NONE
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -104,8 +108,13 @@ fun SettingsScreen(
             StetSectionCard(title = stringResource(R.string.settings_library_section)) {
                 Button(
                     onClick = onOpenImportSheet,
+                    enabled = !isImportingCsv,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    if (isImportingCsv) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
                     Text(stringResource(R.string.settings_import_csv))
                 }
                 Spacer(Modifier.height(10.dp))
@@ -114,7 +123,7 @@ fun SettingsScreen(
                     enabled = !isTransferringBackup,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    if (isTransferringBackup) {
+                    if (backupTransferMode == BackupTransferMode.EXPORTING) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                     }
@@ -132,12 +141,16 @@ fun SettingsScreen(
                     enabled = !isTransferringBackup,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    if (backupTransferMode == BackupTransferMode.IMPORTING) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
                     Text(stringResource(R.string.settings_import_backup))
                 }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = onSyncMissingCovers,
-                    enabled = !isSyncingCovers,
+                    enabled = !isSyncingCovers && settings.coverSource != BookSourcePreference.NONE,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (isSyncingCovers) {
@@ -171,21 +184,11 @@ fun SettingsScreen(
                 )
 
                 Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_live_discovery),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(
-                        checked = settings.liveDiscoveryEnabled,
-                        onCheckedChange = onLiveDiscoveryToggle,
-                    )
-                }
+                StetSwitchRow(
+                    label = stringResource(R.string.settings_live_discovery),
+                    checked = settings.liveDiscoveryEnabled,
+                    onCheckedChange = onLiveDiscoveryToggle,
+                )
 
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
@@ -206,7 +209,7 @@ fun SettingsScreen(
                     }
                     OutlinedButton(
                         onClick = { onTestGoogleBooksKey(keyDraft) },
-                        enabled = keyDraft.isNotBlank() && !isTestingKey,
+                        enabled = keyDraft.isNotBlank() && !isTestingKey && !isOfflineAll,
                     ) {
                         if (isTestingKey) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -237,21 +240,11 @@ fun SettingsScreen(
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_dynamic_color),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Switch(
-                            checked = settings.dynamicColor,
-                            onCheckedChange = onDynamicColorToggle,
-                        )
-                    }
+                    StetSwitchRow(
+                        label = stringResource(R.string.settings_dynamic_color),
+                        checked = settings.dynamicColor,
+                        onCheckedChange = onDynamicColorToggle,
+                    )
                 }
             }
 
@@ -268,7 +261,7 @@ fun SettingsScreen(
                             Text(stringResource(R.string.settings_load_demo))
                         }
                         OutlinedButton(
-                            onClick = onClearLibrary,
+                            onClick = { showClearConfirm = true },
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(stringResource(R.string.settings_clear_library))
@@ -296,6 +289,29 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showRestoreConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text(stringResource(R.string.settings_clear_confirm_title)) },
+            text = { Text(stringResource(R.string.settings_clear_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        onClearLibrary()
+                    },
+                ) {
+                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },

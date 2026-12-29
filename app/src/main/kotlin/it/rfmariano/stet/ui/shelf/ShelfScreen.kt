@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +55,7 @@ import it.rfmariano.stet.model.ShelfSort
 import it.rfmariano.stet.ui.components.BookCoverArt
 import it.rfmariano.stet.ui.components.EditorialTierBadge
 import it.rfmariano.stet.ui.components.ReadingStatusBadge
+import it.rfmariano.stet.ui.components.readingStatusLabelRes
 import kotlin.math.roundToInt
 
 @Composable
@@ -74,6 +76,7 @@ fun ShelfScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             ShelfHeader(
                 sort = uiState.sort,
+                showSort = uiState.isLoaded && uiState.totalBookCount > 0,
                 onSortChange = onSortChange,
                 onOpenSettings = onOpenSettings,
             )
@@ -97,7 +100,7 @@ fun ShelfScreen(
                         start = 16.dp,
                         end = 16.dp,
                         top = 4.dp,
-                        bottom = 88.dp,
+                        bottom = 96.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -195,6 +198,7 @@ fun ShelfScreen(
 @Composable
 private fun ShelfHeader(
     sort: ShelfSort,
+    showSort: Boolean,
     onSortChange: (ShelfSort) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -212,27 +216,32 @@ private fun ShelfHeader(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        Box {
-            IconButton(onClick = { sortMenuOpen = true }) {
-                Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null)
-            }
-            DropdownMenu(
-                expanded = sortMenuOpen,
-                onDismissRequest = { sortMenuOpen = false },
-            ) {
-                ShelfSort.entries.forEach { option ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = stringResource(sortLabelRes(option)),
-                                fontWeight = if (option == sort) FontWeight.Bold else FontWeight.Normal,
-                            )
-                        },
-                        onClick = {
-                            sortMenuOpen = false
-                            onSortChange(option)
-                        },
+        if (showSort) {
+            Box {
+                IconButton(onClick = { sortMenuOpen = true }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Sort,
+                        contentDescription = stringResource(R.string.cd_sort),
                     )
+                }
+                DropdownMenu(
+                    expanded = sortMenuOpen,
+                    onDismissRequest = { sortMenuOpen = false },
+                ) {
+                    ShelfSort.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(sortLabelRes(option)),
+                                    fontWeight = if (option == sort) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            },
+                            onClick = {
+                                sortMenuOpen = false
+                                onSortChange(option)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -255,41 +264,18 @@ private fun StatusFilterRow(
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
+        item(key = "ALL") {
             FilterChip(
                 selected = selected == null,
                 onClick = { onSelect(null) },
                 label = { Text("${stringResource(R.string.status_all)} ($total)") },
             )
         }
-        item {
+        items(items = ReadingStatus.entries, key = { it.name }) { status ->
             FilterChip(
-                selected = selected == ReadingStatus.READ,
-                onClick = { onSelect(ReadingStatus.READ) },
-                label = { Text("${stringResource(R.string.status_read)} (${counts[ReadingStatus.READ] ?: 0})") },
-            )
-        }
-        item {
-            FilterChip(
-                selected = selected == ReadingStatus.CURRENTLY_READING,
-                onClick = { onSelect(ReadingStatus.CURRENTLY_READING) },
-                label = {
-                    Text("${stringResource(R.string.status_reading)} (${counts[ReadingStatus.CURRENTLY_READING] ?: 0})")
-                },
-            )
-        }
-        item {
-            FilterChip(
-                selected = selected == ReadingStatus.TO_READ,
-                onClick = { onSelect(ReadingStatus.TO_READ) },
-                label = { Text("${stringResource(R.string.status_to_read)} (${counts[ReadingStatus.TO_READ] ?: 0})") },
-            )
-        }
-        item {
-            FilterChip(
-                selected = selected == ReadingStatus.DID_NOT_FINISH,
-                onClick = { onSelect(ReadingStatus.DID_NOT_FINISH) },
-                label = { Text("${stringResource(R.string.status_dnf)} (${counts[ReadingStatus.DID_NOT_FINISH] ?: 0})") },
+                selected = selected == status,
+                onClick = { onSelect(status) },
+                label = { Text("${stringResource(readingStatusLabelRes(status))} (${counts[status] ?: 0})") },
             )
         }
     }
@@ -354,7 +340,11 @@ private fun ShelfBookRow(
                     }
                     if (book.comparisonCount > 0) {
                         Text(
-                            text = stringResource(R.string.shelf_duels_count, book.comparisonCount),
+                            text = pluralStringResource(
+                                R.plurals.shelf_duels_count,
+                                book.comparisonCount,
+                                book.comparisonCount,
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

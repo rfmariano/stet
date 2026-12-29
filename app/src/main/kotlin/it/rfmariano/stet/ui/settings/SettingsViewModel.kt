@@ -41,6 +41,12 @@ import kotlinx.coroutines.withContext
  * - Batches `syncMissingCovers` repository writes every 20 books (P8a: 5x-10x fewer JSON rewrites).
  * - Zero `TasteGraphPreset` / multi-graph remnants (S3).
  */
+enum class BackupTransferMode {
+    IDLE,
+    EXPORTING,
+    IMPORTING,
+}
+
 class SettingsViewModel(
     private val repository: BookRepository,
     private val discoverySource: BookDiscoverySource,
@@ -74,8 +80,8 @@ class SettingsViewModel(
     private val _isTestingKey = MutableStateFlow(false)
     val isTestingKey: StateFlow<Boolean> = _isTestingKey.asStateFlow()
 
-    private val _isTransferringBackup = MutableStateFlow(false)
-    val isTransferringBackup: StateFlow<Boolean> = _isTransferringBackup.asStateFlow()
+    private val _backupTransferMode = MutableStateFlow(BackupTransferMode.IDLE)
+    val backupTransferMode: StateFlow<BackupTransferMode> = _backupTransferMode.asStateFlow()
 
     private val _isImportingCsv = MutableStateFlow(false)
     val isImportingCsv: StateFlow<Boolean> = _isImportingCsv.asStateFlow()
@@ -182,9 +188,9 @@ class SettingsViewModel(
         onSuccess: (BackupRestoreSummary) -> Unit,
         onError: () -> Unit,
     ) {
-        if (_isTransferringBackup.value) return
+        if (_backupTransferMode.value != BackupTransferMode.IDLE) return
         viewModelScope.launch {
-            _isTransferringBackup.value = true
+            _backupTransferMode.value = BackupTransferMode.EXPORTING
             try {
                 val snapshot = repository.exportSnapshot()
                 val payload = withContext(Dispatchers.Default) {
@@ -214,7 +220,7 @@ class SettingsViewModel(
                     onError()
                 }
             } finally {
-                _isTransferringBackup.value = false
+                _backupTransferMode.value = BackupTransferMode.IDLE
             }
         }
     }
@@ -225,9 +231,9 @@ class SettingsViewModel(
         onSuccess: (BackupRestoreSummary) -> Unit,
         onError: () -> Unit,
     ) {
-        if (_isTransferringBackup.value) return
+        if (_backupTransferMode.value != BackupTransferMode.IDLE) return
         viewModelScope.launch {
-            _isTransferringBackup.value = true
+            _backupTransferMode.value = BackupTransferMode.IMPORTING
             try {
                 val rawJson = withContext(ioDispatcher) {
                     try {
@@ -270,7 +276,7 @@ class SettingsViewModel(
                     onError()
                 }
             } finally {
-                _isTransferringBackup.value = false
+                _backupTransferMode.value = BackupTransferMode.IDLE
             }
         }
     }

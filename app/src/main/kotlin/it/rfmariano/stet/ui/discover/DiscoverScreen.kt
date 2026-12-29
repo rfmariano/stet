@@ -1,7 +1,6 @@
 package it.rfmariano.stet.ui.discover
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,7 +24,6 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -46,12 +45,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import it.rfmariano.stet.R
 import it.rfmariano.stet.domain.discovery.SeriesGuard
+import it.rfmariano.stet.domain.text.BookTextMatcher
 import it.rfmariano.stet.model.DiscoveryFilter
 import it.rfmariano.stet.model.DiscoveryRecommendation
 import it.rfmariano.stet.model.TasteProfile
 import it.rfmariano.stet.ui.components.BookCoverArt
 import it.rfmariano.stet.ui.components.PlayBooksPreviewButton
 import it.rfmariano.stet.ui.components.StetSectionCard
+import kotlin.math.floor
 
 @Composable
 fun DiscoverScreen(
@@ -100,7 +101,7 @@ fun DiscoverScreen(
 
             item(key = "filters") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(DiscoveryFilter.entries) { filter ->
+                    items(items = DiscoveryFilter.entries, key = { it.name }) { filter ->
                         FilterChip(
                             selected = uiState.selectedFilter == filter,
                             onClick = { onFilterChange(filter) },
@@ -184,31 +185,42 @@ private fun TasteDnaCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 profile.topThemes.forEach { theme ->
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(theme.label) },
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            text = theme.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
                 }
             }
         }
 
         if (profile.topAuthors.isNotEmpty()) {
+            val authorsText = remember(profile.topAuthors) {
+                profile.topAuthors.take(3).joinToString(" · ") { it.author }
+            }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "${stringResource(R.string.discover_top_authors)}: " +
-                    profile.topAuthors.take(3).joinToString(" · ") { it.author },
+                text = "${stringResource(R.string.discover_top_authors)}: $authorsText",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
         if (profile.dislikedSignals.isNotEmpty()) {
+            val dislikedText = remember(profile.dislikedSignals) {
+                profile.dislikedSignals.take(3).joinToString(" · ") { sig ->
+                    if (sig.referenceNote.isNotBlank()) "${sig.label} (${sig.referenceNote})" else sig.label
+                }
+            }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "${stringResource(R.string.discover_disliked)}: " +
-                    profile.dislikedSignals.take(3).joinToString(" · ") { sig ->
-                        if (sig.referenceNote.isNotBlank()) "${sig.label} (${sig.referenceNote})" else sig.label
-                    },
+                text = "${stringResource(R.string.discover_disliked)}: $dislikedText",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -296,7 +308,6 @@ private fun RecommendationCard(
                         }
                         IconButton(
                             onClick = onDismiss,
-                            modifier = Modifier.size(32.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -323,7 +334,26 @@ private fun RecommendationCard(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             )
                         }
-                        val seriesBadge = SeriesGuard.formatBadge(rec.series, rec.seriesPosition)
+                        val seriesNumber = remember(rec.seriesPosition) {
+                            if (rec.seriesPosition <= 0.0) {
+                                ""
+                            } else if (rec.seriesPosition == floor(rec.seriesPosition)) {
+                                rec.seriesPosition.toInt().toString()
+                            } else {
+                                rec.seriesPosition.toString()
+                            }
+                        }
+                        val isSeriesSameAsTitle = remember(rec.series, rec.title) {
+                            rec.series.isNotBlank() &&
+                                BookTextMatcher.normalizeTitleKey(rec.series) == BookTextMatcher.normalizeTitleKey(rec.title)
+                        }
+                        val seriesBadge = when {
+                            rec.series.isBlank() -> ""
+                            isSeriesSameAsTitle && seriesNumber.isNotEmpty() ->
+                                stringResource(R.string.discover_series_book_number, seriesNumber)
+                            isSeriesSameAsTitle -> ""
+                            else -> SeriesGuard.formatBadge(rec.series, rec.seriesPosition)
+                        }
                         if (seriesBadge.isNotEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),

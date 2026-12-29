@@ -34,6 +34,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,13 +49,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import it.rfmariano.stet.R
 import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.ImportPriorMode
-import it.rfmariano.stet.ui.components.LocalAllowRemoteCovers
+import it.rfmariano.stet.ui.components.LocalCoverSource
 import it.rfmariano.stet.ui.detail.BookDetailScreen
 import it.rfmariano.stet.ui.detail.BookDetailViewModel
 import it.rfmariano.stet.ui.discover.DiscoverScreen
@@ -112,10 +114,17 @@ fun StetNavHost(
 
     val isLibraryLoaded by settingsViewModel.isLoaded.collectAsStateWithLifecycle()
     val appSettings by settingsViewModel.settings.collectAsStateWithLifecycle()
-    val allowRemoteCovers = isLibraryLoaded && appSettings.coverSource != BookSourcePreference.NONE
+    val effectiveCoverSource = if (isLibraryLoaded) appSettings.coverSource else BookSourcePreference.NONE
+
+    LaunchedEffect(openPlanSheetInitially) {
+        if (openPlanSheetInitially) {
+            discoverViewModel.regenerateReadingPlan(incrementSeed = false)
+        }
+    }
 
     fun showMessage(msg: String) {
         scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(msg)
         }
     }
@@ -154,7 +163,17 @@ fun StetNavHost(
             uri = uri,
             priorMode = pendingImportPrior,
             onSuccess = { summary ->
-                showMessage(resources.getString(R.string.snack_imported, summary.addedCount, summary.updatedCount))
+                val message = if (summary.skippedCount > 0) {
+                    resources.getString(
+                        R.string.snack_imported_with_skipped,
+                        summary.addedCount,
+                        summary.updatedCount,
+                        summary.skippedCount,
+                    )
+                } else {
+                    resources.getString(R.string.snack_imported, summary.addedCount, summary.updatedCount)
+                }
+                showMessage(message)
             },
             onError = {
                 showMessage(resources.getString(R.string.snack_import_failed))
@@ -198,8 +217,10 @@ fun StetNavHost(
         )
     }
 
-    CompositionLocalProvider(LocalAllowRemoteCovers provides allowRemoteCovers) {
-        Box(modifier = Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalCoverSource provides effectiveCoverSource) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isPortraitHome = backStack.lastOrNull() == StetNavKey.Home && maxWidth < 600.dp
+
             NavDisplay(
                 backStack = backStack,
                 onBack = { navigateBack() },
@@ -256,13 +277,15 @@ fun StetNavHost(
                         val hasLibraryData by settingsViewModel.hasLibraryData.collectAsStateWithLifecycle()
                         val isSyncingCovers by settingsViewModel.isSyncingCovers.collectAsStateWithLifecycle()
                         val isTestingKey by settingsViewModel.isTestingKey.collectAsStateWithLifecycle()
-                        val isTransferringBackup by settingsViewModel.isTransferringBackup.collectAsStateWithLifecycle()
+                        val backupTransferMode by settingsViewModel.backupTransferMode.collectAsStateWithLifecycle()
+                        val isImportingCsv by settingsViewModel.isImportingCsv.collectAsStateWithLifecycle()
                         SettingsScreen(
                             settings = appSettings,
                             hasLibraryData = hasLibraryData,
                             isSyncingCovers = isSyncingCovers,
                             isTestingKey = isTestingKey,
-                            isTransferringBackup = isTransferringBackup,
+                            backupTransferMode = backupTransferMode,
+                            isImportingCsv = isImportingCsv,
                             onBack = { navigateBack() },
                             onOpenImportSheet = { showImportSheet = true },
                             onExportBackup = {
@@ -273,7 +296,7 @@ fun StetNavHost(
                             },
                             onSyncMissingCovers = {
                                 settingsViewModel.syncMissingCovers { count ->
-                                    showMessage(resources.getString(R.string.snack_covers_synced, count))
+                                    showMessage(resources.getQuantityString(R.plurals.snack_covers_synced, count, count))
                                 }
                             },
                             onSearchSourceChange = settingsViewModel::setSearchSource,
@@ -306,13 +329,13 @@ fun StetNavHost(
                 },
             )
 
-            // Root SnackbarHost above all Navigation 3 destinations (Bug #7 fix!)
+            // Root SnackbarHost lifted above portrait NavigationBar so it never overlaps tabs
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .padding(bottom = 16.dp),
+                    .padding(bottom = if (isPortraitHome) 92.dp else 16.dp),
             )
         }
 
@@ -371,7 +394,7 @@ fun StetNavHost(
                     discoverViewModel.savePlanItemsToTbr(items) { count ->
                         showReadingPlanSheet = false
                         if (count > 0) {
-                            showMessage(resources.getString(R.string.snack_imported, count, 0))
+                            showMessage(resources.getQuantityString(R.plurals.snack_plan_saved, count, count))
                         }
                     }
                 },
@@ -400,10 +423,24 @@ private fun HomeScaffold(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 600.dp
+        val tabContent: @Composable () -> Unit = {
+            HomeTabContent(
+                activeTab = activeTab,
+                shelfViewModel = shelfViewModel,
+                duelViewModel = duelViewModel,
+                discoverViewModel = discoverViewModel,
+                onOpenBookDetail = onOpenBookDetail,
+                onOpenSettings = onOpenSettings,
+                onOpenImportSheet = onOpenImportSheet,
+                onOpenAddBookSheet = onOpenAddBookSheet,
+                onOpenReadingPlan = onOpenReadingPlan,
+                onShowMessage = onShowMessage,
+                onOpenPreview = onOpenPreview,
+                resources = resources,
+            )
+        }
 
         if (useNavRail) {
-            // Landscape Bug #3 fix: Outer Row places NavigationRail OUTSIDE Scaffold so its
-            // surfaceContainer background fills edge-to-edge behind left cutout & gesture bar!
             Row(modifier = Modifier.fillMaxSize()) {
                 NavigationRail(
                     modifier = Modifier.fillMaxHeight(),
@@ -435,20 +472,7 @@ private fun HomeScaffold(
                             .padding(innerPadding)
                             .consumeWindowInsets(innerPadding),
                     ) {
-                        HomeTabContent(
-                            activeTab = activeTab,
-                            shelfViewModel = shelfViewModel,
-                            duelViewModel = duelViewModel,
-                            discoverViewModel = discoverViewModel,
-                            onOpenBookDetail = onOpenBookDetail,
-                            onOpenSettings = onOpenSettings,
-                            onOpenImportSheet = onOpenImportSheet,
-                            onOpenAddBookSheet = onOpenAddBookSheet,
-                            onOpenReadingPlan = onOpenReadingPlan,
-                            onShowMessage = onShowMessage,
-                            onOpenPreview = onOpenPreview,
-                            resources = resources,
-                        )
+                        tabContent()
                     }
                 }
             }
@@ -475,20 +499,7 @@ private fun HomeScaffold(
                         .padding(innerPadding)
                         .consumeWindowInsets(innerPadding),
                 ) {
-                    HomeTabContent(
-                        activeTab = activeTab,
-                        shelfViewModel = shelfViewModel,
-                        duelViewModel = duelViewModel,
-                        discoverViewModel = discoverViewModel,
-                        onOpenBookDetail = onOpenBookDetail,
-                        onOpenSettings = onOpenSettings,
-                        onOpenImportSheet = onOpenImportSheet,
-                        onOpenAddBookSheet = onOpenAddBookSheet,
-                        onOpenReadingPlan = onOpenReadingPlan,
-                        onShowMessage = onShowMessage,
-                        onOpenPreview = onOpenPreview,
-                        resources = resources,
-                    )
+                    tabContent()
                 }
             }
         }
@@ -614,7 +625,7 @@ private val StetBackStackSaver = listSaver<SnapshotStateList<StetNavKey>, String
 )
 
 private fun openExternalUrl(context: Context, url: String): Boolean = try {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    val intent = Intent(Intent.ACTION_VIEW, url.toUri())
     context.startActivity(intent)
     true
 } catch (_: Exception) {

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -123,8 +124,33 @@ fun DuelScreen(
                     onPick = onStartQuickPlace,
                     modifier = Modifier.weight(1f),
                 )
+                if (uiState.canUndo) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tonalElevation = 2.dp,
+                        ) {
+                            TextButton(onClick = onUndo, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.duel_action_undo))
+                            }
+                        }
+                    }
+                }
             } else if (uiState.bookA != null && uiState.bookB != null) {
-                val pair = uiState.bookA to uiState.bookB
+                val pairState = DuelPairSnapshot(
+                    bookA = uiState.bookA,
+                    rankA = uiState.rankByBookId[uiState.bookA.id],
+                    bookB = uiState.bookB,
+                    rankB = uiState.rankByBookId[uiState.bookB.id],
+                )
                 val qp = uiState.quickPlaceState
 
                 // Scrollable arena content takes all available space ABOVE the non-overlapping toolbar!
@@ -134,13 +160,14 @@ fun DuelScreen(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = if (compactHeight) 4.dp else 10.dp),
+                    verticalArrangement = if (wideLayout && !compactHeight) Arrangement.Center else Arrangement.Top,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
                         text = if (qp != null) {
                             stringResource(
                                 R.string.duel_quick_place_progress,
-                                pair.first.title,
+                                pairState.bookA.title,
                                 qp.step,
                                 qp.maxSteps.coerceAtLeast(1),
                             )
@@ -156,19 +183,20 @@ fun DuelScreen(
                     Spacer(Modifier.height(if (compactHeight) 8.dp else 14.dp))
 
                     AnimatedContent(
-                        targetState = pair,
+                        targetState = pairState,
                         label = "duel-pair",
-                    ) { (targetA, targetB) ->
+                    ) { target ->
                         if (wideLayout) {
                             Row(
                                 modifier = Modifier
+                                    .widthIn(max = 960.dp)
                                     .fillMaxWidth()
                                     .height(IntrinsicSize.Max),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 ContenderCard(
-                                    book = targetA,
-                                    rank = uiState.rankByBookId[targetA.id],
+                                    book = target.bookA,
+                                    rank = target.rankA,
                                     compact = compactHeight,
                                     onClick = { onChoose(ComparisonOutcome.BOOK_A) },
                                     modifier = Modifier
@@ -176,8 +204,8 @@ fun DuelScreen(
                                         .fillMaxHeight(),
                                 )
                                 ContenderCard(
-                                    book = targetB,
-                                    rank = uiState.rankByBookId[targetB.id],
+                                    book = target.bookB,
+                                    rank = target.rankB,
                                     compact = compactHeight,
                                     onClick = { onChoose(ComparisonOutcome.BOOK_B) },
                                     modifier = Modifier
@@ -191,15 +219,15 @@ fun DuelScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 ContenderCard(
-                                    book = targetA,
-                                    rank = uiState.rankByBookId[targetA.id],
+                                    book = target.bookA,
+                                    rank = target.rankA,
                                     compact = false,
                                     onClick = { onChoose(ComparisonOutcome.BOOK_A) },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 ContenderCard(
-                                    book = targetB,
-                                    rank = uiState.rankByBookId[targetB.id],
+                                    book = target.bookB,
+                                    rank = target.rankB,
                                     compact = false,
                                     onClick = { onChoose(ComparisonOutcome.BOOK_B) },
                                     modifier = Modifier.fillMaxWidth(),
@@ -273,13 +301,20 @@ private fun DuelHeader(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            DuelModeToggle(
-                mode = mode,
-                onModeChange = onModeChange,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(end = 8.dp),
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                DuelModeToggle(
+                    mode = mode,
+                    onModeChange = onModeChange,
+                    modifier = Modifier
+                        .widthIn(max = 480.dp)
+                        .fillMaxWidth(),
+                )
+            }
         }
     }
 }
@@ -371,7 +406,7 @@ private fun ContenderCard(
                     EditorialTierBadge(tier = PairwiseRankingEngine.tierFor(book))
                     if (rank != null) {
                         Text(
-                            text = "#$rank · ${book.rating.roundToInt()}",
+                            text = "${stringResource(R.string.shelf_rank_badge, rank)} · ${book.rating.roundToInt()}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
@@ -479,7 +514,7 @@ private fun QuickPlacePickerList(
                     val r = rankByBookId[book.id]
                     if (r != null) {
                         Text(
-                            text = "#$r",
+                            text = stringResource(R.string.shelf_rank_badge, r),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -489,3 +524,10 @@ private fun QuickPlacePickerList(
         }
     }
 }
+
+private data class DuelPairSnapshot(
+    val bookA: Book,
+    val rankA: Int?,
+    val bookB: Book,
+    val rankB: Int?,
+)

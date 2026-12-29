@@ -9,6 +9,8 @@
     <string name="cd_back">Back</string>
     <string name="cd_add_book">Add book</string>
     <string name="cd_clear_search">Clear search</string>
+    <string name="cd_sort">Sort books</string>
+    <string name="cd_search">Search online</string>
 
     <!-- Shelf -->
     <string name="shelf_title">Your Shelf</string>
@@ -19,7 +21,10 @@
     <string name="shelf_cta_import">Import StoryGraph CSV</string>
     <string name="shelf_cta_add">Add book manually</string>
     <string name="shelf_no_matches">No books match your filters.</string>
-    <string name="shelf_duels_count">%1$d duels</string>
+    <plurals name="shelf_duels_count">
+        <item quantity="one">%1$d duel</item>
+        <item quantity="other">%1$d duels</item>
+    </plurals>
     <string name="shelf_rank_badge">#%1$d</string>
 
     <!-- Statuses -->
@@ -72,6 +77,7 @@
     <string name="discover_preview">Preview</string>
     <string name="discover_empty">Add and duel a few read books to build personalized picks from the on-device taste graph.</string>
     <string name="discover_graph_loading">Loading on-device taste graph…</string>
+    <string name="discover_series_book_number">Book #%1$s</string>
 
     <!-- Discovery Filters -->
     <string name="filter_all">All</string>
@@ -133,6 +139,8 @@
     <string name="settings_debug_section">Debug Tools</string>
     <string name="settings_load_demo">Load demo shelf</string>
     <string name="settings_clear_library">Clear library</string>
+    <string name="settings_clear_confirm_title">Clear your entire library?</string>
+    <string name="settings_clear_confirm_body">This removes all books and duels while keeping your settings.</string>
 
     <!-- Sources -->
     <string name="source_open_library">Open Library</string>
@@ -156,19 +164,26 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_save">Save</string>
     <string name="action_delete">Delete</string>
-    <string name="action_close">Close</string>
 
     <!-- Snackbars -->
-    <string name="snack_imported">Imported %1$d new books (%2$d updated)</string>
+    <string name="snack_imported">Imported %1$d new (%2$d updated)</string>
+    <string name="snack_imported_with_skipped">Imported %1$d new (%2$d updated, %3$d unchanged)</string>
     <string name="snack_import_failed">Could not read the selected CSV file</string>
     <string name="snack_backup_exported">Exported backup (%1$d books, %2$d duels)</string>
     <string name="snack_backup_export_failed">Could not save backup file</string>
     <string name="snack_backup_restored">Restored %1$d books and %2$d duels</string>
     <string name="snack_backup_restore_failed">Could not restore the selected backup file</string>
     <string name="snack_added_tbr">Saved %1$s to To Read</string>
+    <plurals name="snack_plan_saved">
+        <item quantity="one">Saved %1$d pick to To Read</item>
+        <item quantity="other">Saved %1$d picks to To Read</item>
+    </plurals>
     <string name="snack_book_added">Added %1$s</string>
     <string name="snack_book_deleted">Deleted %1$s</string>
-    <string name="snack_covers_synced">Updated %1$d book covers</string>
+    <plurals name="snack_covers_synced">
+        <item quantity="one">Updated %1$d book cover</item>
+        <item quantity="other">Updated %1$d book covers</item>
+    </plurals>
     <string name="snack_key_valid">Google Books API key verified</string>
     <string name="snack_key_invalid">Google Books API key failed validation</string>
     <string name="snack_preview_offline">Book preview is disabled in Offline only mode</string>

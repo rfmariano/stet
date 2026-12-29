@@ -8,6 +8,8 @@
     <string name="cd_back">Indietro</string>
     <string name="cd_add_book">Aggiungi libro</string>
     <string name="cd_clear_search">Cancella ricerca</string>
+    <string name="cd_sort">Ordina libri</string>
+    <string name="cd_search">Cerca online</string>
 
     <string name="shelf_title">La tua libreria</string>
     <string name="shelf_top_podium">In cima alla libreria</string>
@@ -17,7 +19,11 @@
     <string name="shelf_cta_import">Importa CSV StoryGraph</string>
     <string name="shelf_cta_add">Aggiungi libro</string>
     <string name="shelf_no_matches">Nessun libro corrisponde ai filtri.</string>
-    <string name="shelf_duels_count">%1$d duelli</string>
+    <plurals name="shelf_duels_count">
+        <item quantity="one">%1$d duello</item>
+        <item quantity="many">%1$d duelli</item>
+        <item quantity="other">%1$d duelli</item>
+    </plurals>
     <string name="shelf_rank_badge">#%1$d</string>
 
     <string name="status_all">Tutti</string>
@@ -65,6 +71,7 @@
     <string name="discover_preview">Anteprima</string>
     <string name="discover_empty">Aggiungi e confronta qualche libro letto per sbloccare consigli dal grafo integrato.</string>
     <string name="discover_graph_loading">Caricamento grafo locale…</string>
+    <string name="discover_series_book_number">Libro #%1$s</string>
 
     <string name="filter_all">Tutti</string>
     <string name="filter_fiction">Narrativa</string>
@@ -83,7 +90,7 @@
     <string name="plan_regenerate">Rigenera piano</string>
     <string name="plan_add_all_tbr">Salva in Da leggere</string>
     <string name="plan_tbr_badge">Nella tua lista</string>
-    <string name="plan_summary">%1$d narrativa · %2$d saggistica · %3$d da TBR · %4$d premiati</string>
+    <string name="plan_summary">%1$d narrativa · %2$d saggistica · %3$d da Da leggere · %4$d premiati</string>
 
     <string name="detail_title">Dettagli libro</string>
     <string name="detail_quick_place">Posiziona in classifica</string>
@@ -122,6 +129,8 @@
     <string name="settings_debug_section">Strumenti di debug</string>
     <string name="settings_load_demo">Carica libreria demo</string>
     <string name="settings_clear_library">Svuota libreria</string>
+    <string name="settings_clear_confirm_title">Svuotare l\'intera libreria?</string>
+    <string name="settings_clear_confirm_body">Rimuove tutti i libri e i duelli mantenendo le impostazioni.</string>
 
     <string name="source_open_library">Open Library</string>
     <string name="source_apple_books">Apple Books</string>
@@ -143,18 +152,27 @@
     <string name="action_cancel">Annulla</string>
     <string name="action_save">Salva</string>
     <string name="action_delete">Elimina</string>
-    <string name="action_close">Chiudi</string>
 
-    <string name="snack_imported">Importati %1$d nuovi libri (%2$d aggiornati)</string>
+    <string name="snack_imported">Importati %1$d nuovi (%2$d aggiornati)</string>
+    <string name="snack_imported_with_skipped">Importati %1$d nuovi (%2$d aggiornati, %3$d invariati)</string>
     <string name="snack_import_failed">Impossibile leggere il file CSV selezionato</string>
     <string name="snack_backup_exported">Backup esportato (%1$d libri, %2$d duelli)</string>
     <string name="snack_backup_export_failed">Impossibile salvare il file di backup</string>
     <string name="snack_backup_restored">Ripristinati %1$d libri e %2$d duelli</string>
     <string name="snack_backup_restore_failed">Impossibile ripristinare il file di backup selezionato</string>
     <string name="snack_added_tbr">%1$s salvato in Da leggere</string>
+    <plurals name="snack_plan_saved">
+        <item quantity="one">Salvato %1$d libro in Da leggere</item>
+        <item quantity="many">Salvati %1$d libri in Da leggere</item>
+        <item quantity="other">Salvati %1$d libri in Da leggere</item>
+    </plurals>
     <string name="snack_book_added">Aggiunto %1$s</string>
     <string name="snack_book_deleted">Eliminato %1$s</string>
-    <string name="snack_covers_synced">Aggiornate %1$d copertine</string>
+    <plurals name="snack_covers_synced">
+        <item quantity="one">Aggiornata %1$d copertina</item>
+        <item quantity="many">Aggiornate %1$d copertine</item>
+        <item quantity="other">Aggiornate %1$d copertine</item>
+    </plurals>
     <string name="snack_key_valid">Chiave Google Books valida</string>
     <string name="snack_key_invalid">Chiave Google Books non valida</string>
     <string name="snack_preview_offline">Anteprima disattivata in modalità Solo offline</string>

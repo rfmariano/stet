@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -46,6 +47,7 @@ import it.rfmariano.stet.R
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.ReadingStatus
 import it.rfmariano.stet.ui.components.SheetActionFooter
+import it.rfmariano.stet.ui.components.readingStatusLabelRes
 import it.rfmariano.stet.ui.shelf.OnlineSearchStatus
 
 /**
@@ -79,6 +81,7 @@ fun AddBookSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
@@ -102,7 +105,10 @@ fun AddBookSheet(
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
                         IconButton(onClick = { onSearchOnline(searchQuery) }) {
-                            Icon(Icons.Rounded.Search, contentDescription = null)
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.cd_search),
+                            )
                         }
                     }
                 },
@@ -189,7 +195,13 @@ fun AddBookSheet(
             Spacer(Modifier.height(2.dp))
             OutlinedTextField(
                 value = title,
-                onValueChange = { title = it },
+                onValueChange = {
+                    title = it
+                    coverUrl = ""
+                    workKey = ""
+                    year = 0
+                    tagsCsv = ""
+                },
                 label = { Text(stringResource(R.string.modal_add_title_label)) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -197,7 +209,13 @@ fun AddBookSheet(
             )
             OutlinedTextField(
                 value = author,
-                onValueChange = { author = it },
+                onValueChange = {
+                    author = it
+                    coverUrl = ""
+                    workKey = ""
+                    year = 0
+                    tagsCsv = ""
+                },
                 label = { Text(stringResource(R.string.modal_add_author_label)) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -220,18 +238,7 @@ fun AddBookSheet(
                     FilterChip(
                         selected = status == st,
                         onClick = { status = st },
-                        label = {
-                            Text(
-                                stringResource(
-                                    when (st) {
-                                        ReadingStatus.READ -> R.string.status_read
-                                        ReadingStatus.CURRENTLY_READING -> R.string.status_reading
-                                        ReadingStatus.TO_READ -> R.string.status_to_read
-                                        ReadingStatus.DID_NOT_FINISH -> R.string.status_dnf
-                                    },
-                                ),
-                            )
-                        },
+                        label = { Text(stringResource(readingStatusLabelRes(st))) },
                     )
                 }
             }

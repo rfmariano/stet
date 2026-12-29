@@ -331,7 +331,11 @@ class DiscoverViewModel(
         readingPlanJob = viewModelScope.launch {
             if (debounceMs > 0L) delay(debounceMs)
             graphStore.ensureLoaded()
-            val bundle = sharedBundle.value ?: sharedBundle.filterNotNull().first()
+            val bundle = sharedBundle.value?.takeIf {
+                it.graph != null || graphStore.state.value is TasteGraphState.Unavailable
+            } ?: sharedBundle.filterNotNull().first {
+                it.graph != null || graphStore.state.value is TasteGraphState.Unavailable
+            }
             val plan = withContext(computeDispatcher) {
                 ReadingPlanBuilder.buildPlan(
                     config = config,
