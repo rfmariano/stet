@@ -1,6 +1,5 @@
 package it.rfmariano.stet.data.source
 
-import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.LocalizedEdition
 
@@ -11,20 +10,20 @@ sealed interface BookSearchOutcome {
 }
 
 /**
- * Clean contract for remote book search, subject discovery, cover lookup, enrichment, and edition localization.
- * Dead `enrichByIsbn` and Play Books preview methods are omitted.
+ * Contract for remote book search, subject discovery, cover lookup, and edition localization.
  */
 interface BookDiscoverySource {
-    suspend fun searchBooks(query: String, limit: Int = 12, language: String = ""): List<BookSearchResult>
+    suspend fun searchBooksWithStatus(query: String, limit: Int = 12, language: String = ""): BookSearchOutcome
 
-    suspend fun searchBooksWithStatus(query: String, limit: Int = 12, language: String = ""): BookSearchOutcome =
-        BookSearchOutcome.Success(searchBooks(query, limit, language))
+    suspend fun searchBooks(query: String, limit: Int = 12, language: String = ""): List<BookSearchResult> =
+        when (val outcome = searchBooksWithStatus(query, limit, language)) {
+            is BookSearchOutcome.Success -> outcome.results
+            else -> emptyList()
+        }
 
     suspend fun searchBySubject(subject: String, limit: Int = 12, language: String = ""): List<BookSearchResult>
 
     suspend fun findCoverUrl(title: String, author: String, isbn: String = ""): String?
-
-    suspend fun enrichBook(book: Book): BookSearchResult? = null
 
     suspend fun localizeEdition(
         title: String,

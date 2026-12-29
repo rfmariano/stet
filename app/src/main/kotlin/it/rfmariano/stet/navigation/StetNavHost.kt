@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.CompareArrows
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -71,6 +67,7 @@ import it.rfmariano.stet.ui.settings.SettingsScreen
 import it.rfmariano.stet.ui.settings.SettingsViewModel
 import it.rfmariano.stet.ui.shelf.ShelfScreen
 import it.rfmariano.stet.ui.shelf.ShelfViewModel
+import it.rfmariano.stet.ui.theme.StetIcons
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
@@ -588,9 +585,9 @@ private fun HomeTabContent(
 }
 
 private fun tabIcon(tab: HomeTab) = when (tab) {
-    HomeTab.SHELF -> Icons.Rounded.CollectionsBookmark
-    HomeTab.DUEL -> Icons.AutoMirrored.Rounded.CompareArrows
-    HomeTab.DISCOVER -> Icons.Rounded.AutoAwesome
+    HomeTab.SHELF -> StetIcons.CollectionsBookmark
+    HomeTab.DUEL -> StetIcons.CompareArrows
+    HomeTab.DISCOVER -> StetIcons.AutoAwesome
 }
 
 private fun tabLabelRes(tab: HomeTab): Int = when (tab) {

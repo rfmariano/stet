@@ -18,12 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -52,6 +46,7 @@ import it.rfmariano.stet.model.TasteProfile
 import it.rfmariano.stet.ui.components.BookCoverArt
 import it.rfmariano.stet.ui.components.PlayBooksPreviewButton
 import it.rfmariano.stet.ui.components.StetSectionCard
+import it.rfmariano.stet.ui.theme.StetIcons
 import kotlin.math.floor
 
 @Composable
@@ -80,7 +75,7 @@ fun DiscoverScreen(
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.cd_settings))
+                Icon(StetIcons.Settings, contentDescription = stringResource(R.string.cd_settings))
             }
         }
 
@@ -236,7 +231,7 @@ private fun TasteDnaCard(
                 onClick = onOpenReadingPlan,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             ) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(StetIcons.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.discover_plan_cta), maxLines = 1)
             }
@@ -249,7 +244,7 @@ private fun TasteDnaCard(
                     if (isRefreshing) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(StetIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.discover_refresh_cta), maxLines = 1)
@@ -310,7 +305,7 @@ private fun RecommendationCard(
                             onClick = onDismiss,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = StetIcons.Close,
                                 contentDescription = stringResource(R.string.discover_dismiss),
                                 modifier = Modifier.size(18.dp),
                             )
@@ -394,7 +389,7 @@ private fun RecommendationCard(
                     onClick = onPreview,
                 )
                 OutlinedButton(onClick = onSaveToTbr) {
-                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(StetIcons.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.discover_add_tbr))
                 }

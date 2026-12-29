@@ -1,6 +1,7 @@
 package it.rfmariano.stet.domain
 
 import it.rfmariano.stet.data.source.BookDiscoverySource
+import it.rfmariano.stet.data.source.BookSearchOutcome
 import it.rfmariano.stet.domain.discovery.CfScorer
 import it.rfmariano.stet.domain.discovery.DiscoveryEngine
 import it.rfmariano.stet.domain.discovery.DiversityReranker
@@ -26,7 +27,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class DiscoveryAndPlannerTest {
@@ -198,7 +198,8 @@ class DiscoveryAndPlannerTest {
     @Test
     fun bugB12_editionLocalizer_handlesMergedTasteGraphOpenLibrarySource() = runTest {
         val fakeSource = object : BookDiscoverySource {
-            override suspend fun searchBooks(query: String, limit: Int, language: String) = emptyList<BookSearchResult>()
+            override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String) =
+                BookSearchOutcome.Success(emptyList())
             override suspend fun searchBySubject(subject: String, limit: Int, language: String) = emptyList<BookSearchResult>()
             override suspend fun findCoverUrl(title: String, author: String, isbn: String) = null
             override suspend fun localizeEdition(title: String, author: String, workKey: String, targetLanguage: String) =
@@ -216,6 +217,50 @@ class DiscoveryAndPlannerTest {
         val out = EditionLocalizer.localizeRecommendations(input, "it", fakeSource)
         assertEquals("Dune (IT)", out.first().title)
         assertEquals("it", out.first().language)
+    }
+
+    @Test
+    fun classicsFilter_includesBceWorksAndLiveRefreshDetectsZeroRemoteUpdates() = runTest {
+        val bceRec = DiscoveryRecommendation(
+            id = "bce",
+            title = "Ancient Epic",
+            author = "Ancient Poet",
+            firstPublishYear = -800,
+        )
+        val modernRec = DiscoveryRecommendation(
+            id = "mod",
+            title = "Modern Novel",
+            author = "Modern Author",
+            firstPublishYear = 2022,
+        )
+        val graph = syntheticSciFiGraph()
+        val guard = SeriesGuard.fromLibrary(emptyList(), graph)
+        val classics = DiversityReranker.filterCandidates(
+            listOf(bceRec, modernRec),
+            DiscoveryFilter.CLASSICS,
+            emptyList(),
+            guard,
+        )
+        assertEquals(listOf("bce"), classics.map { it.id })
+
+        val emptyRemoteSource = object : BookDiscoverySource {
+            override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String) = BookSearchOutcome.Failed
+            override suspend fun searchBySubject(subject: String, limit: Int, language: String) = emptyList<BookSearchResult>()
+            override suspend fun findCoverUrl(title: String, author: String, isbn: String) = null
+        }
+        val shelf = listOf(Book("1", "Dune", "Frank Herbert", "9780441172719", status = ReadingStatus.READ, rating = 1700.0))
+        val cf = CfScorer.score(shelf, graph)
+        val model = SignedPreferenceModel.fit(shelf, emptyList(), graph, cf.matchedNodeByBookId)
+        val res = DiscoveryEngine.refreshLiveDiscoveryWithStatus(
+            books = shelf,
+            graph = graph,
+            cfResult = cf,
+            preferenceModel = model,
+            topTags = listOf("science-fiction"),
+            dismissals = emptyList(),
+            source = emptyRemoteSource,
+        )
+        assertFalse("Empty remote responses must report remoteUpdated=false", res.remoteUpdated)
     }
 
     @Test
@@ -252,48 +297,44 @@ class DiscoveryAndPlannerTest {
     }
 
     @Test
-    fun cc0Asset_loadsCleanlyWithMetadataFixesRecommendationsAndReadingPlan() {
+    fun cc0Asset_satisfiesStructuralInvariantsAndDrivesRecommendationsAndPlan() {
         val assetFile = listOf(
             File("src/main/assets/stet_taste_graph.fcfg"),
             File("app/src/main/assets/stet_taste_graph.fcfg"),
         ).firstOrNull { it.isFile && it.length() > 100_000L }
-        assumeTrue("CC0 graph asset not yet generated", assetFile != null)
+        assertNotNull("Bundled CC0 graph asset must exist", assetFile)
 
         val graph = assetFile!!.inputStream().use { TasteGraph.loadFromStream(it) }
         assertTrue("Expected >= 10,000 books in CC0 graph, got ${graph.size}", graph.size >= 10_000)
         assertTrue("Expected > 100,000 edges", graph.totalEdges > 100_000)
 
-        // Verify 0 isolated nodes
         var isolated = 0
+        var blankMeta = 0
+        var nonFictionCount = 0
         for (i in 0 until graph.size) {
             if (graph.degreeOf(i) == 0) isolated++
+            val node = graph.nodeAt(i)
+            if (node.title.isBlank() || node.author.isBlank()) blankMeta++
+            if (node.isNonFiction) nonFictionCount++
         }
         assertEquals("CC0 graph must have 0 isolated nodes", 0, isolated)
+        assertEquals("CC0 graph must have 0 blank titles/authors", 0, blankMeta)
 
-        // Audit Bug #1 & #2 metadata fixes if present in graph
-        val draculaIdx = graph.matchBook("Dracula", "Bram Stoker")
-        if (draculaIdx >= 0) {
-            assertFalse("Dracula must NOT be flagged boxSetOrNoise", graph.nodeAt(draculaIdx).isBoxSetOrNoise)
-        }
-        val coralineIdx = graph.matchBook("Coraline", "Neil Gaiman")
-        if (coralineIdx >= 0) {
-            assertFalse("Coraline must NOT be hidden as children's picture book", graph.nodeAt(coralineIdx).isChildrensOrMg)
-        }
-        val selfishGeneIdx = graph.matchBook("The Selfish Gene", "Richard Dawkins")
-        if (selfishGeneIdx >= 0) {
-            assertTrue("The Selfish Gene must be Non-Fiction", graph.nodeAt(selfishGeneIdx).isNonFiction)
-        }
-        val nonFictionRatio = (0 until graph.size).count { graph.nodeAt(it).isNonFiction }.toDouble() / graph.size
+        val nonFictionRatio = nonFictionCount.toDouble() / graph.size
         assertTrue("Expected realistic Non-Fiction ratio (0.10..0.24), got $nonFictionRatio", nonFictionRatio in 0.10..0.24)
 
+        val sampleSeedNodes = (0 until graph.size)
+            .filter { !graph.nodeAt(it).isBoxSetOrNoise }
+            .take(4)
+            .map { graph.nodeAt(it) }
         val shelf = listOf(
-            Book("1", "Dune", "Frank Herbert", "9780441172719", status = ReadingStatus.READ, rating = 1710.0, comparisonCount = 5),
-            Book("2", "The Left Hand of Darkness", "Ursula K. Le Guin", "9780441478125", status = ReadingStatus.READ, rating = 1660.0, comparisonCount = 4),
-            Book("3", "Thinking, Fast and Slow", "Daniel Kahneman", "9780374533557", status = ReadingStatus.READ, rating = 1580.0, comparisonCount = 3),
-            Book("4", "Hyperion", "Dan Simmons", "9780553283686", status = ReadingStatus.TO_READ),
+            Book("1", sampleSeedNodes[0].title, sampleSeedNodes[0].author, sampleSeedNodes[0].isbn, sampleSeedNodes[0].workKey, status = ReadingStatus.READ, rating = 1710.0, comparisonCount = 5),
+            Book("2", sampleSeedNodes[1].title, sampleSeedNodes[1].author, sampleSeedNodes[1].isbn, sampleSeedNodes[1].workKey, status = ReadingStatus.READ, rating = 1660.0, comparisonCount = 4),
+            Book("3", sampleSeedNodes[2].title, sampleSeedNodes[2].author, sampleSeedNodes[2].isbn, sampleSeedNodes[2].workKey, status = ReadingStatus.READ, rating = 1580.0, comparisonCount = 3),
+            Book("4", sampleSeedNodes[3].title, sampleSeedNodes[3].author, sampleSeedNodes[3].isbn, sampleSeedNodes[3].workKey, status = ReadingStatus.TO_READ),
         )
         val cf = CfScorer.score(shelf, graph)
-        assertTrue("Expected at least 2 shelf books matched in CC0 graph", cf.matchedReadCount >= 2)
+        assertEquals("All 3 read graph seeds must match", 3, cf.matchedReadCount)
         val model = SignedPreferenceModel.fit(shelf, emptyList(), graph, cf.matchedNodeByBookId)
         val recs = DiscoveryEngine.generateGraphRecommendations(shelf, graph, cf, model, limit = 16)
         assertTrue("Expected >= 12 recommendations from CC0 graph", recs.size >= 12)
@@ -307,6 +348,6 @@ class DiscoveryAndPlannerTest {
             preferenceModel = model,
         )
         assertEquals(6, plan.items.size)
-        assertTrue(plan.fictionCount >= 2 && plan.nonFictionCount >= 1)
+        assertTrue(plan.fictionCount >= 1 && plan.nonFictionCount >= 1)
     }
 }

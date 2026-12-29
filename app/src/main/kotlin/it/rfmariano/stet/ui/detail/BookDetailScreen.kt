@@ -17,10 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,6 +48,7 @@ import it.rfmariano.stet.ui.components.EditorialTierBadge
 import it.rfmariano.stet.ui.components.PlayBooksPreviewButton
 import it.rfmariano.stet.ui.components.StetSectionCard
 import it.rfmariano.stet.ui.components.readingStatusLabelRes
+import it.rfmariano.stet.ui.theme.StetIcons
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -76,7 +73,7 @@ fun BookDetailScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = StetIcons.ArrowBack,
                             contentDescription = stringResource(R.string.cd_back),
                         )
                     }
@@ -85,7 +82,7 @@ fun BookDetailScreen(
                     if (book != null) {
                         IconButton(onClick = { showDeleteDialog = true }) {
                             Icon(
-                                imageVector = Icons.Rounded.Delete,
+                                imageVector = StetIcons.Delete,
                                 contentDescription = stringResource(R.string.detail_delete),
                             )
                         }
@@ -180,7 +177,7 @@ fun BookDetailScreen(
                     onClick = { onQuickPlace(book.id) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.Rounded.FlashOn, contentDescription = null)
+                    Icon(StetIcons.FlashOn, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.detail_quick_place))
                 }

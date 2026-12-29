@@ -18,12 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,6 +50,7 @@ import it.rfmariano.stet.ui.components.BookCoverArt
 import it.rfmariano.stet.ui.components.EditorialTierBadge
 import it.rfmariano.stet.ui.components.ReadingStatusBadge
 import it.rfmariano.stet.ui.components.readingStatusLabelRes
+import it.rfmariano.stet.ui.theme.StetIcons
 import kotlin.math.roundToInt
 
 @Composable
@@ -112,7 +107,7 @@ fun ShelfScreen(
                                 onSearchQueryChange(next)
                             },
                             placeholder = { Text(stringResource(R.string.shelf_search_hint)) },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            leadingIcon = { Icon(StetIcons.Search, contentDescription = null) },
                             trailingIcon = {
                                 if (searchText.isNotEmpty()) {
                                     IconButton(
@@ -122,7 +117,7 @@ fun ShelfScreen(
                                         },
                                     ) {
                                         Icon(
-                                            Icons.Rounded.Close,
+                                            StetIcons.Close,
                                             contentDescription = stringResource(R.string.cd_clear_search),
                                         )
                                     }
@@ -187,7 +182,7 @@ fun ShelfScreen(
                     .padding(16.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Add,
+                    imageVector = StetIcons.Add,
                     contentDescription = stringResource(R.string.cd_add_book),
                 )
             }
@@ -220,7 +215,7 @@ private fun ShelfHeader(
             Box {
                 IconButton(onClick = { sortMenuOpen = true }) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Sort,
+                        imageVector = StetIcons.Sort,
                         contentDescription = stringResource(R.string.cd_sort),
                     )
                 }
@@ -247,7 +242,7 @@ private fun ShelfHeader(
         }
         IconButton(onClick = onOpenSettings) {
             Icon(
-                imageVector = Icons.Rounded.Settings,
+                imageVector = StetIcons.Settings,
                 contentDescription = stringResource(R.string.cd_settings),
             )
         }

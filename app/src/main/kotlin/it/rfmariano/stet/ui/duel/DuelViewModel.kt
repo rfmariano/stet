@@ -35,7 +35,6 @@ data class DuelUiState(
     val quickPlaceState: QuickPlaceState? = null,
     val quickPlaceCandidates: List<Book> = emptyList(),
     val readCount: Int = 0,
-    val totalDuels: Int = 0,
     val canUndo: Boolean = false,
     val rankByBookId: Map<String, Int> = emptyMap(),
 )
@@ -95,7 +94,6 @@ class DuelViewModel(
             quickPlaceState = activeQp,
             quickPlaceCandidates = qpCandidates,
             readCount = ranked.size,
-            totalDuels = comparisons.size,
             canUndo = canUndo,
             rankByBookId = rankMap,
         )

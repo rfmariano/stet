@@ -28,7 +28,6 @@ data class TasteBookNode(
     val isAwardWinner: Boolean get() = (flags and FLAG_AWARD_WINNER) != 0
     val hasAdaptation: Boolean get() = (flags and FLAG_HAS_ADAPTATION) != 0
     val isBoxSetOrNoise: Boolean get() = (flags and FLAG_BOX_SET_OR_NOISE) != 0
-    val isPrestigeAuthor: Boolean get() = (flags and FLAG_PRESTIGE_AUTHOR) != 0
 
     companion object {
         const val FLAG_NON_FICTION = 0x01
@@ -36,7 +35,6 @@ data class TasteBookNode(
         const val FLAG_AWARD_WINNER = 0x04
         const val FLAG_HAS_ADAPTATION = 0x08
         const val FLAG_BOX_SET_OR_NOISE = 0x10
-        const val FLAG_PRESTIGE_AUTHOR = 0x20
     }
 }
 

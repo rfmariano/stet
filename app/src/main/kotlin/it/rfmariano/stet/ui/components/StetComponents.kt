@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -61,6 +59,7 @@ import it.rfmariano.stet.domain.ranking.EditorialTier
 import it.rfmariano.stet.domain.text.BookTextMatcher
 import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.ReadingStatus
+import it.rfmariano.stet.ui.theme.StetIcons
 
 private data class JacketPalette(
     val top: Color,
@@ -384,7 +383,7 @@ fun PlayBooksPreviewButton(
 ) {
     TextButton(onClick = onClick, modifier = modifier) {
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+            imageVector = StetIcons.OpenInNew,
             contentDescription = null,
             modifier = Modifier.size(16.dp),
         )

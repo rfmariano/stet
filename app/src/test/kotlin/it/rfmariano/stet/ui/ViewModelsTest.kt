@@ -4,16 +4,24 @@ import it.rfmariano.stet.data.BookRepository
 import it.rfmariano.stet.data.InMemoryLibraryStorage
 import it.rfmariano.stet.data.source.BookDiscoverySource
 import it.rfmariano.stet.data.source.BookSearchOutcome
+import it.rfmariano.stet.data.source.GoogleBooksClient
+import it.rfmariano.stet.data.source.HttpJsonClient
+import it.rfmariano.stet.data.source.PlayBooksPreviewResolver
+import it.rfmariano.stet.model.AppSettings
 import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.BookSearchResult
+import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.ComparisonOutcome
 import it.rfmariano.stet.model.LibrarySnapshot
 import it.rfmariano.stet.model.ReadingStatus
 import it.rfmariano.stet.model.ShelfSort
+import it.rfmariano.stet.ui.detail.BookDetailViewModel
 import it.rfmariano.stet.ui.duel.DuelMode
 import it.rfmariano.stet.ui.duel.DuelViewModel
+import it.rfmariano.stet.ui.settings.SettingsViewModel
 import it.rfmariano.stet.ui.shelf.OnlineSearchStatus
 import it.rfmariano.stet.ui.shelf.ShelfViewModel
+import okhttp3.OkHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -43,7 +51,8 @@ class ViewModelsTest {
     }
 
     private val noopSource = object : BookDiscoverySource {
-        override suspend fun searchBooks(query: String, limit: Int, language: String) = emptyList<BookSearchResult>()
+        override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String) =
+            BookSearchOutcome.Success(emptyList())
         override suspend fun searchBySubject(subject: String, limit: Int, language: String) = emptyList<BookSearchResult>()
         override suspend fun findCoverUrl(title: String, author: String, isbn: String) = null
     }
@@ -134,7 +143,6 @@ class ViewModelsTest {
     fun shelfViewModel_onlineSearchStatusReportsOfflineFailedAndEmpty() = runTest(testDispatcher) {
         var nextOutcome: BookSearchOutcome = BookSearchOutcome.OfflineDisabled
         val controllableSource = object : BookDiscoverySource {
-            override suspend fun searchBooks(query: String, limit: Int, language: String) = emptyList<BookSearchResult>()
             override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String) = nextOutcome
             override suspend fun searchBySubject(subject: String, limit: Int, language: String) = emptyList<BookSearchResult>()
             override suspend fun findCoverUrl(title: String, author: String, isbn: String) = null
@@ -161,5 +169,59 @@ class ViewModelsTest {
         vm.clearOnlineSearch()
         assertEquals(OnlineSearchStatus.IDLE, vm.onlineSearchStatus.value)
         assertEquals(0, vm.onlineSearchResults.value.size)
+    }
+
+    @Test
+    fun bookDetailViewModel_cachesFlowPerBookIdAndStartsPopulated() = runTest(testDispatcher) {
+        val books = listOf(
+            Book("b1", "Alpha", "Author A", status = ReadingStatus.READ, rating = 1680.0),
+            Book("b2", "Beta", "Author B", status = ReadingStatus.READ, rating = 1520.0),
+        )
+        val repo = BookRepository(InMemoryLibraryStorage(LibrarySnapshot(books = books)), testDispatcher, backgroundScope)
+        val noNetHttp = HttpJsonClient(
+            OkHttpClient.Builder().addInterceptor { throw AssertionError("Unexpected HTTP") }.build(),
+        )
+        val detailVm = BookDetailViewModel(
+            repository = repo,
+            previewResolver = PlayBooksPreviewResolver(noNetHttp, allowNetworkProvider = { false }),
+            computeDispatcher = testDispatcher,
+        )
+
+        val flow1 = detailVm.observeBook("b1")
+        val flow2 = detailVm.observeBook("b1")
+        assertEquals(flow1, flow2)
+        // Must start populated immediately without flashing null book state on rotation
+        assertEquals("Alpha", flow1.value.book?.title)
+        assertEquals(1, flow1.value.rank)
+        assertEquals(2, flow1.value.totalRead)
+    }
+
+    @Test
+    fun settingsViewModel_testGoogleBooksKeyBlockedWhenFullyOffline() = runTest(testDispatcher) {
+        val repo = BookRepository(
+            InMemoryLibraryStorage(
+                LibrarySnapshot(
+                    settings = AppSettings(
+                        searchSource = BookSourcePreference.NONE,
+                        coverSource = BookSourcePreference.NONE,
+                    ),
+                ),
+            ),
+            testDispatcher,
+            backgroundScope,
+        )
+        val noNetHttp = HttpJsonClient(
+            OkHttpClient.Builder().addInterceptor { throw AssertionError("Unexpected HTTP in offline mode") }.build(),
+        )
+        val settingsVm = SettingsViewModel(
+            repository = repo,
+            discoverySource = noopSource,
+            googleBooksClient = GoogleBooksClient(noNetHttp),
+            ioDispatcher = testDispatcher,
+        )
+
+        var result: Boolean? = null
+        settingsVm.testGoogleBooksKey("fake-key") { result = it }
+        assertEquals(false, result)
     }
 }

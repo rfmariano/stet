@@ -2,7 +2,6 @@ package it.rfmariano.stet.data.source
 
 import it.rfmariano.stet.domain.text.BookTextMatcher
 import it.rfmariano.stet.domain.text.LanguageDetector
-import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.LocalizedEdition
 import kotlinx.serialization.json.JsonObject
@@ -21,12 +20,6 @@ class GoogleBooksClient(
 ) : BookDiscoverySource {
 
     fun hasApiKey(): Boolean = apiKeyProvider().isNotBlank()
-
-    override suspend fun searchBooks(query: String, limit: Int, language: String): List<BookSearchResult> =
-        when (val outcome = searchBooksWithStatus(query, limit, language)) {
-            is BookSearchOutcome.Success -> outcome.results
-            else -> emptyList()
-        }
 
     override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String): BookSearchOutcome {
         val trimmed = query.trim()
@@ -65,19 +58,6 @@ class GoogleBooksClient(
                 BookTextMatcher.isSameWorkTitle(title, it.title) &&
                 (author.isBlank() || BookTextMatcher.isSameAuthor(author, it.author))
         }?.coverUrl
-    }
-
-    override suspend fun enrichBook(book: Book): BookSearchResult? {
-        if (!hasApiKey()) return null
-        if (book.isbn.isNotBlank()) {
-            val byIsbn = lookupByIsbn(book.isbn)
-            if (byIsbn != null) return byIsbn
-        }
-        val results = searchBooks("${book.title} ${book.author}", limit = 5, language = book.language)
-        return results.firstOrNull {
-            BookTextMatcher.isSameWorkTitle(book.title, it.title) &&
-                BookTextMatcher.isSameAuthor(book.author, it.author)
-        }
     }
 
     suspend fun lookupByIsbn(isbn: String): BookSearchResult? {

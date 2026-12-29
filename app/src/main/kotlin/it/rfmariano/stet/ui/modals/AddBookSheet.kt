@@ -17,8 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,6 +47,7 @@ import it.rfmariano.stet.model.ReadingStatus
 import it.rfmariano.stet.ui.components.SheetActionFooter
 import it.rfmariano.stet.ui.components.readingStatusLabelRes
 import it.rfmariano.stet.ui.shelf.OnlineSearchStatus
+import it.rfmariano.stet.ui.theme.StetIcons
 
 /**
  * Add Book modal sheet using `rememberSaveable` for all fields so device rotation preserves input.
@@ -106,7 +105,7 @@ fun AddBookSheet(
                     } else {
                         IconButton(onClick = { onSearchOnline(searchQuery) }) {
                             Icon(
-                                imageVector = Icons.Rounded.Search,
+                                imageVector = StetIcons.Search,
                                 contentDescription = stringResource(R.string.cd_search),
                             )
                         }

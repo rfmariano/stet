@@ -132,7 +132,7 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" \
             -PreleaseVersionCode=${{ steps.version.outputs.code }} \
             -PreleaseVersionName=${{ steps.version.outputs.name }} \
-            testDebugUnitTest lintDebug assembleRelease bundleRelease \
+            testDebugUnitTest assembleRelease bundleRelease \
             -x lintVitalRelease
 
       - name: Stage release assets

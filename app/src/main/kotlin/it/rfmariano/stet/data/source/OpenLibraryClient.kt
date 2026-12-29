@@ -2,7 +2,6 @@ package it.rfmariano.stet.data.source
 
 import it.rfmariano.stet.domain.text.BookTextMatcher
 import it.rfmariano.stet.domain.text.LanguageDetector
-import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.LocalizedEdition
 import kotlinx.serialization.json.JsonObject
@@ -20,12 +19,6 @@ import kotlinx.serialization.json.JsonObject
 class OpenLibraryClient(
     private val http: HttpJsonClient,
 ) : BookDiscoverySource {
-
-    override suspend fun searchBooks(query: String, limit: Int, language: String): List<BookSearchResult> =
-        when (val outcome = searchBooksWithStatus(query, limit, language)) {
-            is BookSearchOutcome.Success -> outcome.results
-            else -> emptyList()
-        }
 
     override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String): BookSearchOutcome {
         val trimmed = query.trim()
@@ -74,75 +67,6 @@ class OpenLibraryClient(
             }
         }
         return null
-    }
-
-    override suspend fun enrichBook(book: Book): BookSearchResult? {
-        if (book.isbn.isNotBlank()) {
-            val byIsbn = lookupByIsbn(book.isbn)
-            if (byIsbn != null) return byIsbn
-        }
-        val results = searchBooks("${book.title} ${book.author}", limit = 5)
-        return results.firstOrNull {
-            BookTextMatcher.isSameWorkTitle(book.title, it.title) &&
-                BookTextMatcher.isSameAuthor(book.author, it.author)
-        }
-    }
-
-    suspend fun lookupByIsbn(isbn: String): BookSearchResult? {
-        val clean = isbn.filter { it in '0'..'9' || it == 'X' || it == 'x' }.uppercase()
-        if (clean.length != 10 && clean.length != 13) return null
-        val url = "$BASE_URL/isbn/$clean.json"
-        val edition = http.getJsonObject(url) ?: return null
-        val title = edition.str("title")
-        if (title.isBlank()) return null
-
-        val workKey = edition.arr("works")?.firstOrNull()
-            ?.let { it as? JsonObject }?.str("key")
-            ?.let { BookTextMatcher.normalizeWorkKey(it) }
-            .orEmpty()
-        var firstYear = HttpJsonClient.extractYear(edition.str("publish_date"))
-        var author = ""
-        val tags = mutableListOf<String>()
-
-        if (workKey.isNotEmpty()) {
-            val workObj = http.getJsonObject("$BASE_URL/works/$workKey.json")
-            if (workObj != null) {
-                val workYear = HttpJsonClient.extractYear(workObj.str("first_publish_date"))
-                if (workYear > 0) firstYear = workYear
-                workObj.arr("subjects")?.take(10)?.forEach { s ->
-                    val subj = s.asStr()
-                    if (subj.length in 3..32) tags.add(subj.lowercase())
-                }
-            }
-        }
-
-        val authorKey = edition.arr("authors")?.firstOrNull()
-            ?.let { it as? JsonObject }?.str("key").orEmpty()
-        if (authorKey.isNotEmpty()) {
-            val authorObj = http.getJsonObject("$BASE_URL$authorKey.json")
-            author = authorObj?.str("name").orEmpty()
-        }
-
-        val coverId = edition.arr("covers")?.firstOrNull()?.asStr()?.toIntOrNull() ?: 0
-        val coverUrl = if (coverId > 0) idCoverUrl(coverId) else ""
-        val lang = edition.arr("languages")?.firstOrNull()
-            ?.let { it as? JsonObject }?.str("key")
-            ?.substringAfterLast('/')
-            ?.let { LanguageDetector.normalizeIsoLanguage(it) }
-            .orEmpty()
-            .ifEmpty { LanguageDetector.detectLanguageFromIsbn(clean) }
-
-        return BookSearchResult(
-            title = title,
-            author = author,
-            isbn = clean,
-            workKey = workKey,
-            coverUrl = coverUrl,
-            firstPublishYear = firstYear,
-            tags = tags.distinct().take(6),
-            language = lang,
-            sourceLabel = SOURCE_LABEL,
-        )
     }
 
     override suspend fun localizeEdition(

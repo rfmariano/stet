@@ -62,7 +62,6 @@ data class DiscoverUiState(
     val tasteProfile: TasteProfile = TasteProfile(),
     val recommendations: List<DiscoveryRecommendation> = emptyList(),
     val liveDiscoveryEnabled: Boolean = true,
-    val readCount: Int = 0,
 )
 
 private data class SharedScoringBundle(
@@ -217,7 +216,6 @@ class DiscoverViewModel(
             tasteProfile = bundle.tasteProfile,
             recommendations = combined,
             liveDiscoveryEnabled = liveEnabled,
-            readCount = bundle.books.count { it.status == ReadingStatus.READ },
         )
     }
         .flowOn(computeDispatcher)

@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,6 +47,7 @@ import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.ThemeMode
 import it.rfmariano.stet.ui.components.StetSectionCard
 import it.rfmariano.stet.ui.components.StetSwitchRow
+import it.rfmariano.stet.ui.theme.StetIcons
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -89,7 +88,7 @@ fun SettingsScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = StetIcons.ArrowBack,
                             contentDescription = stringResource(R.string.cd_back),
                         )
                     }

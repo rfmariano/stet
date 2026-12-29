@@ -24,11 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Balance
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -54,6 +49,7 @@ import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.ComparisonOutcome
 import it.rfmariano.stet.ui.components.BookCoverArt
 import it.rfmariano.stet.ui.components.EditorialTierBadge
+import it.rfmariano.stet.ui.theme.StetIcons
 import kotlin.math.roundToInt
 
 /**
@@ -137,7 +133,7 @@ fun DuelScreen(
                             tonalElevation = 2.dp,
                         ) {
                             TextButton(onClick = onUndo, modifier = Modifier.padding(horizontal = 8.dp)) {
-                                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(StetIcons.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(stringResource(R.string.duel_action_undo))
                             }
@@ -277,7 +273,7 @@ private fun DuelHeader(
                 modifier = Modifier.width(268.dp),
             )
             IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.cd_settings))
+                Icon(StetIcons.Settings, contentDescription = stringResource(R.string.cd_settings))
             }
         }
     } else {
@@ -297,7 +293,7 @@ private fun DuelHeader(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.cd_settings))
+                    Icon(StetIcons.Settings, contentDescription = stringResource(R.string.cd_settings))
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -443,17 +439,17 @@ private fun DuelActionBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = onUndo, enabled = canUndo) {
-                    Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(StetIcons.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.duel_action_undo))
                 }
                 TextButton(onClick = onTie) {
-                    Icon(Icons.Rounded.Balance, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(StetIcons.Balance, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.duel_action_tie))
                 }
                 TextButton(onClick = onSkip) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(StetIcons.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.duel_action_skip))
                 }

@@ -1,6 +1,5 @@
 package it.rfmariano.stet.data.source
 
-import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.LocalizedEdition
@@ -20,12 +19,6 @@ class CompositeBookDiscoverySource(
     private val searchSourceProvider: () -> BookSourcePreference,
     private val coverSourceProvider: () -> BookSourcePreference,
 ) : BookDiscoverySource {
-
-    override suspend fun searchBooks(query: String, limit: Int, language: String): List<BookSearchResult> =
-        when (val outcome = searchBooksWithStatus(query, limit, language)) {
-            is BookSearchOutcome.Success -> outcome.results
-            else -> emptyList()
-        }
 
     override suspend fun searchBooksWithStatus(query: String, limit: Int, language: String): BookSearchOutcome {
         val pref = searchSourceProvider()
@@ -59,15 +52,6 @@ class CompositeBookDiscoverySource(
         for (source in order) {
             val cover = source.findCoverUrl(title, author, isbn)
             if (!cover.isNullOrBlank()) return cover
-        }
-        return null
-    }
-
-    override suspend fun enrichBook(book: Book): BookSearchResult? {
-        val order = orderedSources(searchSourceProvider())
-        for (source in order) {
-            val enriched = source.enrichBook(book)
-            if (enriched != null) return enriched
         }
         return null
     }

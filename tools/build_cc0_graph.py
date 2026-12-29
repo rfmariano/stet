@@ -223,8 +223,8 @@ def pick_best_isbn(isbns: list[str] | None) -> str:
         elif len(s) == 10 and s[:9].isdigit() and (s[9].isdigit() or s[9] == "X"):
             clean10.append(s)
     if clean13:
-        # Prefer English/Italian 9780/9781/97888/97912 when available
-        for p in ("9780", "9781", "97888", "97912"):
+        # Prefer English/Italian/Spanish 9780/9781/97888/97912/97884 when available
+        for p in ("9780", "9781", "97888", "97912", "97884"):
             for c in clean13:
                 if c.startswith(p):
                     return c
@@ -893,10 +893,8 @@ def impute_macro_genre(works: list[WorkRecord]) -> None:
         r"personal\s+narratives|conduct\s+of\s+life|textbooks?)\b"
     )
     nf_title_re = re.compile(
-        r"(?i)\b(diary\s+of|autobiography|memoir|biography|history\s+of|brief\s+history|"
-        r"selfish\s+gene|origin\s+of\s+species|thinking,?\s+fast\s+and\s+slow|sapiens|"
-        r"guns,?\s+germs|meditations|art\s+of\s+war|wealth\s+of\s+nations|freakonomics|"
-        r"atomic\s+habits|principles\s+of|introduction\s+to|elements\s+of)\b"
+        r"(?i)\b(autobiography|memoir|biography|brief\s+history|field\s+guide|"
+        r"handbook|principles\s+of|introduction\s+to|elements\s+of)\b"
     )
 
     strong_fic_tags = {
@@ -1051,20 +1049,13 @@ def build_clickstream_matrix(
     def resolve_article(article: str, wiki_map: dict[str, int]) -> int:
         if article in wiki_map:
             return wiki_map[article]
-        if article.endswith(("_novel)", "_(novel)", "_(book)", "_(memoir)", "_(romanzo)", "_(saggio)")):
+        if article.endswith(("_(novel)", "_(book)", "_(memoir)", "_(romanzo)", "_(saggio)")):
             base = re.sub(r"_\([^)]+\)$", "", article).replace("_", " ")
             nt = normalize_title_short(base)
             cands = norm_title_candidates.get(nt)
             if cands and len(cands) == 1:
                 return cands[0][0]
         return -1
-
-    # Also map author surnames for author-verified hub pages
-    surname_to_books: dict[str, set[int]] = defaultdict(set)
-    for idx, w in enumerate(works):
-        sur = author_surname(w.author)
-        if len(sur) >= 3:
-            surname_to_books[sur].add(idx)
 
     months = discover_clickstream_months(session, count=4)
     print(f"[stage 5] Streaming 4-month En/It Wikipedia Clickstream: {months}")

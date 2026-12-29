@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import it.rfmariano.stet.R
+import it.rfmariano.stet.ui.theme.StetIcons
 
 /**
  * Scrollable empty shelf state (fixes Bug #12: never clips CTAs in landscape!).
@@ -51,7 +50,7 @@ fun EmptyLibraryView(
             modifier = Modifier.size(68.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.AutoStories,
+                imageVector = StetIcons.AutoStories,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.padding(18.dp),
