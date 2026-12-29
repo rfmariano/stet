@@ -19,7 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,7 +53,11 @@ import it.rfmariano.stet.ui.components.readingStatusLabelRes
 import it.rfmariano.stet.ui.theme.StetIcons
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+)
 @Composable
 fun BookDetailScreen(
     uiState: BookDetailUiState,
@@ -157,7 +163,9 @@ fun BookDetailScreen(
                         Text(
                             text = "#${uiState.rank} / ${uiState.totalRead} · " +
                                 stringResource(R.string.detail_elo, book.rating.roundToInt()),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -175,6 +183,7 @@ fun BookDetailScreen(
             if (book.status == ReadingStatus.READ && uiState.totalRead >= 2) {
                 Button(
                     onClick = { onQuickPlace(book.id) },
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(StetIcons.FlashOn, contentDescription = null)
@@ -219,6 +228,7 @@ fun BookDetailScreen(
                 OutlinedButton(
                     onClick = { onSaveNotes(notesDraft) },
                     enabled = notesDraft.trim() != book.notes.trim(),
+                    shapes = ButtonDefaults.shapes(),
                 ) {
                     Text(stringResource(R.string.detail_save_notes))
                 }

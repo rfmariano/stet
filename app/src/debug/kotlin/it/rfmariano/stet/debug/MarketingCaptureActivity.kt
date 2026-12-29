@@ -61,7 +61,12 @@ class MarketingCaptureActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
 
         val appContainer = (application as StetApp).container
-        val demoSnapshot = StarterShelfSeed.createDemoSnapshot().let { snap ->
+        val baseSnapshot = if (scenario == "empty") {
+            LibrarySnapshot()
+        } else {
+            StarterShelfSeed.createDemoSnapshot()
+        }
+        val demoSnapshot = baseSnapshot.let { snap ->
             snap.copy(settings = snap.settings.copy(themeMode = themeMode, dynamicColor = false))
         }
         val ephemeralRepo = BookRepository(

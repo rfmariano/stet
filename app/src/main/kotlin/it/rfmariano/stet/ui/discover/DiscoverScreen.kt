@@ -1,6 +1,8 @@
 package it.rfmariano.stet.ui.discover
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,16 +21,21 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -49,6 +56,7 @@ import it.rfmariano.stet.ui.components.StetSectionCard
 import it.rfmariano.stet.ui.theme.StetIcons
 import kotlin.math.floor
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DiscoverScreen(
     uiState: DiscoverUiState,
@@ -115,7 +123,7 @@ fun DiscoverScreen(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                        ContainedLoadingIndicator(modifier = Modifier.size(44.dp))
                         Spacer(Modifier.width(12.dp))
                         Text(
                             text = stringResource(R.string.discover_graph_loading),
@@ -151,7 +159,7 @@ fun DiscoverScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TasteDnaCard(
     profile: TasteProfile,
@@ -160,100 +168,137 @@ private fun TasteDnaCard(
     onOpenReadingPlan: () -> Unit,
     onRefreshLive: () -> Unit,
 ) {
-    StetSectionCard(title = stringResource(R.string.discover_taste_dna)) {
-        Text(
-            text = profile.summary,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        if (profile.topThemes.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = stringResource(R.string.discover_top_themes),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                profile.topThemes.forEach { theme ->
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                    ) {
-                        Text(
-                            text = theme.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                Surface(
+                    shape = MaterialShapes.Clover4Leaf.toShape(),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = StetIcons.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
+                Text(
+                    text = stringResource(R.string.discover_taste_dna),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             }
-        }
-
-        if (profile.topAuthors.isNotEmpty()) {
-            val authorsText = remember(profile.topAuthors) {
-                profile.topAuthors.take(3).joinToString(" · ") { it.author }
-            }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
-                text = "${stringResource(R.string.discover_top_authors)}: $authorsText",
-                style = MaterialTheme.typography.bodySmall,
+                text = profile.summary,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
 
-        if (profile.dislikedSignals.isNotEmpty()) {
-            val dislikedText = remember(profile.dislikedSignals) {
-                profile.dislikedSignals.take(3).joinToString(" · ") { sig ->
-                    if (sig.referenceNote.isNotBlank()) "${sig.label} (${sig.referenceNote})" else sig.label
+            if (profile.topThemes.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.discover_top_themes),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    profile.topThemes.forEach { theme ->
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                text = theme.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "${stringResource(R.string.discover_disliked)}: $dislikedText",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
 
-        Spacer(Modifier.height(14.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(
-                onClick = onOpenReadingPlan,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            ) {
-                Icon(StetIcons.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.discover_plan_cta), maxLines = 1)
+            if (profile.topAuthors.isNotEmpty()) {
+                val authorsText = remember(profile.topAuthors) {
+                    profile.topAuthors.take(3).joinToString(" · ") { it.author }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "${stringResource(R.string.discover_top_authors)}: $authorsText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            if (liveDiscoveryEnabled) {
-                OutlinedButton(
-                    onClick = onRefreshLive,
-                    enabled = !isRefreshing,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    if (isRefreshing) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(StetIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+
+            if (profile.dislikedSignals.isNotEmpty()) {
+                val dislikedText = remember(profile.dislikedSignals) {
+                    profile.dislikedSignals.take(3).joinToString(" · ") { sig ->
+                        if (sig.referenceNote.isNotBlank()) "${sig.label} (${sig.referenceNote})" else sig.label
                     }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "${stringResource(R.string.discover_disliked)}: $dislikedText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onOpenReadingPlan,
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Icon(StetIcons.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.discover_refresh_cta), maxLines = 1)
+                    Text(stringResource(R.string.discover_plan_cta), maxLines = 1)
+                }
+                if (liveDiscoveryEnabled) {
+                    OutlinedButton(
+                        onClick = onRefreshLive,
+                        enabled = !isRefreshing,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        if (isRefreshing) {
+                            LoadingIndicator(modifier = Modifier.size(18.dp))
+                        } else {
+                            Icon(StetIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.discover_refresh_cta), maxLines = 1)
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RecommendationCard(
     rec: DiscoveryRecommendation,
@@ -263,7 +308,7 @@ private fun RecommendationCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -323,10 +368,12 @@ private fun RecommendationCard(
                         ) {
                             Text(
                                 text = stringResource(R.string.discover_match_badge, rec.matchScore),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                ),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                             )
                         }
                         val seriesNumber = remember(rec.seriesPosition) {
@@ -388,7 +435,10 @@ private fun RecommendationCard(
                     label = stringResource(R.string.discover_preview),
                     onClick = onPreview,
                 )
-                OutlinedButton(onClick = onSaveToTbr) {
+                OutlinedButton(
+                    onClick = onSaveToTbr,
+                    shapes = ButtonDefaults.shapes(),
+                ) {
                     Icon(StetIcons.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.discover_add_tbr))

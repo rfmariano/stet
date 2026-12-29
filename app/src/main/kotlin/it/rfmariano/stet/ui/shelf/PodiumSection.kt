@@ -1,7 +1,9 @@
 package it.rfmariano.stet.ui.shelf
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -12,13 +14,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,7 +52,7 @@ fun PodiumSection(
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = stringResource(R.string.shelf_top_podium),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(bottom = 10.dp),
         )
@@ -89,12 +95,18 @@ private fun VerticalPodiumCard(
     modifier: Modifier = Modifier,
 ) {
     val rank = item.rank ?: 1
+    val isFirst = rank == 1
     Card(
         modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(22.dp),
+        border = if (isFirst) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+        } else {
+            null
+        },
         colors = CardDefaults.cardColors(
-            containerColor = if (rank == 1) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            containerColor = if (isFirst) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
             } else {
                 MaterialTheme.colorScheme.surfaceContainerLow
             },
@@ -104,7 +116,7 @@ private fun VerticalPodiumCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .padding(10.dp),
+                .padding(horizontal = 10.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             RankMedallion(rank = rank)
@@ -124,7 +136,11 @@ private fun VerticalPodiumCard(
             Text(
                 text = item.book.title,
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (isFirst) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -132,9 +148,15 @@ private fun VerticalPodiumCard(
             Spacer(Modifier.weight(1f))
             Text(
                 text = "${item.book.rating.roundToInt()}",
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFeatureSettings = "tnum",
+                ),
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+                color = if (isFirst) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
@@ -148,12 +170,18 @@ private fun HorizontalPodiumCard(
     modifier: Modifier = Modifier,
 ) {
     val rank = item.rank ?: 1
+    val isFirst = rank == 1
     Card(
         modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(22.dp),
+        border = if (isFirst) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+        } else {
+            null
+        },
         colors = CardDefaults.cardColors(
-            containerColor = if (rank == 1) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            containerColor = if (isFirst) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
             } else {
                 MaterialTheme.colorScheme.surfaceContainerLow
             },
@@ -163,11 +191,11 @@ private fun HorizontalPodiumCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .padding(10.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Strict 2:3 portrait cover on the left (72dp x 108dp)
+            // Strict 2:3 portrait cover on the left (68dp x 102dp)
             BookCoverArt(
                 title = item.book.title,
                 author = item.book.author,
@@ -189,29 +217,44 @@ private fun HorizontalPodiumCard(
                     Text(
                         text = item.book.title,
                         style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (isFirst) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = item.book.author,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isFirst) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
                     text = stringResource(R.string.detail_elo, item.book.rating.roundToInt()),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (isFirst) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RankMedallion(rank: Int) {
     val bg = when (rank) {
@@ -224,16 +267,25 @@ private fun RankMedallion(rank: Int) {
         2 -> MaterialTheme.colorScheme.onSecondary
         else -> MaterialTheme.colorScheme.onTertiary
     }
+    val shape = when (rank) {
+        1 -> MaterialShapes.SoftBurst.toShape()
+        2 -> MaterialShapes.Cookie9Sided.toShape()
+        else -> MaterialShapes.Sunny.toShape()
+    }
     Surface(
-        shape = RoundedCornerShape(999.dp),
+        shape = shape,
         color = bg,
+        modifier = Modifier.size(if (rank == 1) 36.dp else 32.dp),
     ) {
-        Text(
-            text = stringResource(R.string.shelf_rank_badge, rank),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = fg,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-        )
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = stringResource(R.string.shelf_rank_badge, rank),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum",
+                ),
+                fontWeight = FontWeight.ExtraBold,
+                color = fg,
+            )
+        }
     }
 }

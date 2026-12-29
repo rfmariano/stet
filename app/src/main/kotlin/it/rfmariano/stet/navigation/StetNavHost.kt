@@ -18,16 +18,22 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarArrangement
+import androidx.compose.material3.ShortNavigationBarDefaults
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.WideNavigationRail
+import androidx.compose.material3.WideNavigationRailDefaults
+import androidx.compose.material3.WideNavigationRailItem
+import androidx.compose.material3.WideNavigationRailValue
+import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -401,6 +407,7 @@ fun StetNavHost(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HomeScaffold(
     activeTab: HomeTab,
@@ -420,6 +427,7 @@ private fun HomeScaffold(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 600.dp
+        val preferExpandedRail = maxWidth >= 840.dp && maxHeight >= 520.dp
         val tabContent: @Composable () -> Unit = {
             HomeTabContent(
                 activeTab = activeTab,
@@ -438,16 +446,36 @@ private fun HomeScaffold(
         }
 
         if (useNavRail) {
+            val railState = rememberWideNavigationRailState(
+                initialValue = if (preferExpandedRail) {
+                    WideNavigationRailValue.Expanded
+                } else {
+                    WideNavigationRailValue.Collapsed
+                },
+            )
+            LaunchedEffect(preferExpandedRail) {
+                if (preferExpandedRail) {
+                    railState.expand()
+                } else {
+                    railState.collapse()
+                }
+            }
+            val isRailExpanded = railState.targetValue == WideNavigationRailValue.Expanded
+
             Row(modifier = Modifier.fillMaxSize()) {
-                NavigationRail(
+                WideNavigationRail(
                     modifier = Modifier.fillMaxHeight(),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    state = railState,
+                    colors = WideNavigationRailDefaults.colors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ),
                     windowInsets = WindowInsets.safeDrawing.only(
                         WindowInsetsSides.Vertical + WindowInsetsSides.Start,
                     ),
                 ) {
                     HomeTab.entries.forEach { tab ->
-                        NavigationRailItem(
+                        WideNavigationRailItem(
+                            railExpanded = isRailExpanded,
                             selected = activeTab == tab,
                             onClick = { onSelectTab(tab) },
                             icon = { Icon(tabIcon(tab), contentDescription = stringResource(tabLabelRes(tab))) },
@@ -478,9 +506,13 @@ private fun HomeScaffold(
                 modifier = Modifier.fillMaxSize(),
                 contentWindowInsets = WindowInsets.safeDrawing,
                 bottomBar = {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                    ShortNavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        arrangement = ShortNavigationBarArrangement.EqualWeight,
+                        windowInsets = ShortNavigationBarDefaults.windowInsets,
+                    ) {
                         HomeTab.entries.forEach { tab ->
-                            NavigationBarItem(
+                            ShortNavigationBarItem(
                                 selected = activeTab == tab,
                                 onClick = { onSelectTab(tab) },
                                 icon = { Icon(tabIcon(tab), contentDescription = stringResource(tabLabelRes(tab))) },

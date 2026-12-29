@@ -20,11 +20,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -47,9 +49,14 @@ import it.rfmariano.stet.model.BookSourcePreference
 import it.rfmariano.stet.model.ThemeMode
 import it.rfmariano.stet.ui.components.StetSectionCard
 import it.rfmariano.stet.ui.components.StetSwitchRow
+import it.rfmariano.stet.ui.components.groupedItemShape
 import it.rfmariano.stet.ui.theme.StetIcons
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
@@ -96,22 +103,27 @@ fun SettingsScreen(
             )
         },
     ) { innerPadding ->
+        val sectionCount = if (BuildConfig.DEBUG) 4 else 3
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            StetSectionCard(title = stringResource(R.string.settings_library_section)) {
+            StetSectionCard(
+                title = stringResource(R.string.settings_library_section),
+                shape = groupedItemShape(index = 0, count = sectionCount, outerRadius = 24.dp, innerRadius = 6.dp),
+            ) {
                 Button(
                     onClick = onOpenImportSheet,
                     enabled = !isImportingCsv,
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (isImportingCsv) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        LoadingIndicator(modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(stringResource(R.string.settings_import_csv))
@@ -120,10 +132,11 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = onExportBackup,
                     enabled = !isTransferringBackup,
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (backupTransferMode == BackupTransferMode.EXPORTING) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        LoadingIndicator(modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(stringResource(R.string.settings_export_backup))
@@ -138,10 +151,11 @@ fun SettingsScreen(
                         }
                     },
                     enabled = !isTransferringBackup,
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (backupTransferMode == BackupTransferMode.IMPORTING) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        LoadingIndicator(modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(stringResource(R.string.settings_import_backup))
@@ -150,17 +164,21 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = onSyncMissingCovers,
                     enabled = !isSyncingCovers && settings.coverSource != BookSourcePreference.NONE,
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (isSyncingCovers) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        LoadingIndicator(modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(stringResource(R.string.settings_sync_covers))
                 }
             }
 
-            StetSectionCard(title = stringResource(R.string.settings_sources_section)) {
+            StetSectionCard(
+                title = stringResource(R.string.settings_sources_section),
+                shape = groupedItemShape(index = 1, count = sectionCount, outerRadius = 24.dp, innerRadius = 6.dp),
+            ) {
                 Text(
                     text = stringResource(R.string.settings_search_source),
                     style = MaterialTheme.typography.labelLarge,
@@ -203,15 +221,17 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = { onGoogleBooksKeySave(keyDraft) },
                         enabled = keyDraft.trim() != settings.googleBooksApiKey.trim(),
+                        shapes = ButtonDefaults.shapes(),
                     ) {
                         Text(stringResource(R.string.action_save))
                     }
                     OutlinedButton(
                         onClick = { onTestGoogleBooksKey(keyDraft) },
                         enabled = keyDraft.isNotBlank() && !isTestingKey && !isOfflineAll,
+                        shapes = ButtonDefaults.shapes(),
                     ) {
                         if (isTestingKey) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            LoadingIndicator(modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                         }
                         Text(stringResource(R.string.settings_test_key))
@@ -219,7 +239,10 @@ fun SettingsScreen(
                 }
             }
 
-            StetSectionCard(title = stringResource(R.string.settings_appearance_section)) {
+            StetSectionCard(
+                title = stringResource(R.string.settings_appearance_section),
+                shape = groupedItemShape(index = 2, count = sectionCount, outerRadius = 24.dp, innerRadius = 6.dp),
+            ) {
                 Text(
                     text = stringResource(R.string.settings_theme),
                     style = MaterialTheme.typography.labelLarge,
@@ -248,19 +271,24 @@ fun SettingsScreen(
             }
 
             if (BuildConfig.DEBUG) {
-                StetSectionCard(title = stringResource(R.string.settings_debug_section)) {
+                StetSectionCard(
+                    title = stringResource(R.string.settings_debug_section),
+                    shape = groupedItemShape(index = 3, count = sectionCount, outerRadius = 24.dp, innerRadius = 6.dp),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         OutlinedButton(
                             onClick = onLoadDemoShelf,
+                            shapes = ButtonDefaults.shapes(),
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(stringResource(R.string.settings_load_demo))
                         }
                         OutlinedButton(
                             onClick = { showClearConfirm = true },
+                            shapes = ButtonDefaults.shapes(),
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(stringResource(R.string.settings_clear_library))

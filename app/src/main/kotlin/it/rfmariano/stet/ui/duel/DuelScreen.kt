@@ -1,7 +1,15 @@
 package it.rfmariano.stet.ui.duel
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,28 +28,38 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import it.rfmariano.stet.R
 import it.rfmariano.stet.domain.ranking.PairwiseRankingEngine
@@ -49,6 +67,7 @@ import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.ComparisonOutcome
 import it.rfmariano.stet.ui.components.BookCoverArt
 import it.rfmariano.stet.ui.components.EditorialTierBadge
+import it.rfmariano.stet.ui.components.groupedItemShape
 import it.rfmariano.stet.ui.theme.StetIcons
 import kotlin.math.roundToInt
 
@@ -59,12 +78,13 @@ import kotlin.math.roundToInt
  * - Wide contender `Row` has `Modifier.height(IntrinsicSize.Max)` and both `ContenderCard`s use
  *   `Modifier.weight(1f).fillMaxHeight()` with fixed 2:3 cover dimensions & `Spacer(weight(1f))`
  *   above the footer row so both cards always match heights identically.
- * - Toolbar (`Undo | Too Close | Skip`) is docked in a dedicated non-overlapping bottom slot of the
- *   outer `Column` below `Modifier.weight(1f)` content (never overlays cards!).
+ * - `HorizontalFloatingToolbar` (`Undo | Too Close | Skip`) is docked in a dedicated non-overlapping
+ *   bottom slot of the outer `Column` below `Modifier.weight(1f)` content (never overlays cards!).
  * - On compact-height viewports (`maxHeight < 480.dp`), collapses title + mode toggle into a
  *   single top row so cards have maximum breathing room.
- * - `AnimatedContent` reads strictly from its `targetState` lambda parameter.
+ * - `AnimatedContent` reads strictly from its `targetState` lambda parameter and uses M3E spring motion.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DuelScreen(
     uiState: DuelUiState,
@@ -76,6 +96,10 @@ fun DuelScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val scaleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val compactHeight = maxHeight < 480.dp
         val wideLayout = maxWidth >= 560.dp
@@ -127,12 +151,17 @@ fun DuelScreen(
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            tonalElevation = 2.dp,
+                        HorizontalFloatingToolbar(
+                            expanded = true,
+                            colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
                         ) {
-                            TextButton(onClick = onUndo, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            TextButton(
+                                onClick = onUndo,
+                                shapes = ButtonDefaults.shapes(),
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
+                            ) {
                                 Icon(StetIcons.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(stringResource(R.string.duel_action_undo))
@@ -180,6 +209,16 @@ fun DuelScreen(
 
                     AnimatedContent(
                         targetState = pairState,
+                        transitionSpec = {
+                            (slideInHorizontally(animationSpec = spatialSpec) { it / 6 } +
+                                scaleIn(initialScale = 0.96f, animationSpec = scaleSpec) +
+                                fadeIn(animationSpec = effectsSpec))
+                                .togetherWith(
+                                    slideOutHorizontally(animationSpec = spatialSpec) { -it / 6 } +
+                                        scaleOut(targetScale = 0.96f, animationSpec = scaleSpec) +
+                                        fadeOut(animationSpec = effectsSpec),
+                                )
+                        },
                         label = "duel-pair",
                     ) { target ->
                         if (wideLayout) {
@@ -233,7 +272,7 @@ fun DuelScreen(
                     }
                 }
 
-                // Non-overlapping docked action bar below arena content
+                // Non-overlapping M3E HorizontalFloatingToolbar below arena content
                 DuelActionBar(
                     canUndo = uiState.canUndo,
                     onUndo = onUndo,
@@ -270,7 +309,7 @@ private fun DuelHeader(
             DuelModeToggle(
                 mode = mode,
                 onModeChange = onModeChange,
-                modifier = Modifier.width(268.dp),
+                modifier = Modifier.width(280.dp),
             )
             IconButton(onClick = onOpenSettings) {
                 Icon(StetIcons.Settings, contentDescription = stringResource(R.string.cd_settings))
@@ -315,27 +354,83 @@ private fun DuelHeader(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DuelModeToggle(
     mode: DuelMode,
     onModeChange: (DuelMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    SingleChoiceSegmentedButtonRow(modifier = modifier) {
-        SegmentedButton(
-            selected = mode == DuelMode.SWISS,
-            onClick = { onModeChange(DuelMode.SWISS) },
-            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-        ) {
-            Text(stringResource(R.string.duel_mode_swiss), maxLines = 1)
-        }
-        SegmentedButton(
-            selected = mode == DuelMode.QUICK_PLACE,
-            onClick = { onModeChange(DuelMode.QUICK_PLACE) },
-            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-        ) {
-            Text(stringResource(R.string.duel_mode_quick_place), maxLines = 1)
-        }
+    val swissLabel = stringResource(R.string.duel_mode_swiss)
+    val quickPlaceLabel = stringResource(R.string.duel_mode_quick_place)
+    val swissInteraction = remember { MutableInteractionSource() }
+    val quickPlaceInteraction = remember { MutableInteractionSource() }
+    val colors = ToggleButtonDefaults.colors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        checkedContainerColor = MaterialTheme.colorScheme.primary,
+        checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+    )
+
+    ButtonGroup(
+        overflowIndicator = { menuState ->
+            ButtonGroupDefaults.OverflowIndicator(menuState = menuState)
+        },
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        customItem(
+            buttonGroupContent = {
+                ToggleButton(
+                    checked = mode == DuelMode.SWISS,
+                    onCheckedChange = { onModeChange(DuelMode.SWISS) },
+                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                    colors = colors,
+                    interactionSource = swissInteraction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .animateWidth(swissInteraction)
+                        .semantics { role = Role.RadioButton },
+                ) {
+                    Text(swissLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            menuContent = { state ->
+                DropdownMenuItem(
+                    text = { Text(swissLabel) },
+                    onClick = {
+                        onModeChange(DuelMode.SWISS)
+                        state.dismiss()
+                    },
+                )
+            },
+        )
+        customItem(
+            buttonGroupContent = {
+                ToggleButton(
+                    checked = mode == DuelMode.QUICK_PLACE,
+                    onCheckedChange = { onModeChange(DuelMode.QUICK_PLACE) },
+                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                    colors = colors,
+                    interactionSource = quickPlaceInteraction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .animateWidth(quickPlaceInteraction)
+                        .semantics { role = Role.RadioButton },
+                ) {
+                    Text(quickPlaceLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            menuContent = { state ->
+                DropdownMenuItem(
+                    text = { Text(quickPlaceLabel) },
+                    onClick = {
+                        onModeChange(DuelMode.QUICK_PLACE)
+                        state.dismiss()
+                    },
+                )
+            },
+        )
     }
 }
 
@@ -349,7 +444,7 @@ private fun ContenderCard(
 ) {
     Card(
         modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
@@ -403,8 +498,10 @@ private fun ContenderCard(
                     if (rank != null) {
                         Text(
                             text = "${stringResource(R.string.shelf_rank_badge, rank)} · ${book.rating.roundToInt()}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
@@ -414,6 +511,7 @@ private fun ContenderCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DuelActionBar(
     canUndo: Boolean,
@@ -422,37 +520,49 @@ private fun DuelActionBar(
     onSkip: () -> Unit,
     compact: Boolean,
 ) {
+    val actionColors = ButtonDefaults.textButtonColors(
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        disabledContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.38f),
+    )
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = if (compact) 6.dp else 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 2.dp,
+        HorizontalFloatingToolbar(
+            expanded = true,
+            colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+            contentPadding = FloatingToolbarDefaults.ContentPadding,
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            TextButton(
+                onClick = onUndo,
+                enabled = canUndo,
+                shapes = ButtonDefaults.shapes(),
+                colors = actionColors,
             ) {
-                TextButton(onClick = onUndo, enabled = canUndo) {
-                    Icon(StetIcons.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.duel_action_undo))
-                }
-                TextButton(onClick = onTie) {
-                    Icon(StetIcons.Balance, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.duel_action_tie))
-                }
-                TextButton(onClick = onSkip) {
-                    Icon(StetIcons.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.duel_action_skip))
-                }
+                Icon(StetIcons.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.duel_action_undo), maxLines = 1)
+            }
+            TextButton(
+                onClick = onTie,
+                shapes = ButtonDefaults.shapes(),
+                colors = actionColors,
+            ) {
+                Icon(StetIcons.Balance, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.duel_action_tie), maxLines = 1)
+            }
+            TextButton(
+                onClick = onSkip,
+                shapes = ButtonDefaults.shapes(),
+                colors = actionColors,
+            ) {
+                Icon(StetIcons.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.duel_action_skip), maxLines = 1)
             }
         }
     }
@@ -468,28 +578,28 @@ private fun QuickPlacePickerList(
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         item(key = "qp-header") {
             Text(
                 text = stringResource(R.string.duel_quick_place_pick),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 4.dp),
+                modifier = Modifier.padding(bottom = 8.dp),
             )
         }
-        items(books, key = { it.id }) { book ->
+        itemsIndexed(books, key = { _, book -> book.id }) { index, book ->
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onPick(book.id) },
-                shape = RoundedCornerShape(14.dp),
+                shape = groupedItemShape(index = index, count = books.size),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -511,7 +621,10 @@ private fun QuickPlacePickerList(
                     if (r != null) {
                         Text(
                             text = stringResource(R.string.shelf_rank_badge, r),
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }

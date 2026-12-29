@@ -36,7 +36,10 @@ fun StoryGraphImportSheet(
 ) {
     var selectedPrior by rememberSaveable { mutableStateOf(ImportPriorMode.SOFT_PRIOR) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

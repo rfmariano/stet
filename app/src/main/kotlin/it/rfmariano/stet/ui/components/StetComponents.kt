@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -210,25 +213,54 @@ fun EditorialJacketFallback(
     }
 }
 
+/**
+ * Material 3 Expressive segmented/grouped list container shape:
+ * outer corners are generously rounded (`outerRadius`), while touching inner corners
+ * tighten to `innerRadius` so consecutive rows read as a cohesive stack.
+ */
+fun groupedItemShape(
+    index: Int,
+    count: Int,
+    outerRadius: Dp = 20.dp,
+    innerRadius: Dp = 4.dp,
+): RoundedCornerShape = when {
+    count <= 1 -> RoundedCornerShape(outerRadius)
+    index == 0 -> RoundedCornerShape(
+        topStart = outerRadius,
+        topEnd = outerRadius,
+        bottomStart = innerRadius,
+        bottomEnd = innerRadius,
+    )
+    index == count - 1 -> RoundedCornerShape(
+        topStart = innerRadius,
+        topEnd = innerRadius,
+        bottomStart = outerRadius,
+        bottomEnd = outerRadius,
+    )
+    else -> RoundedCornerShape(innerRadius)
+}
+
 @Composable
 fun StetSectionCard(
     modifier: Modifier = Modifier,
     title: String? = null,
+    shape: Shape = RoundedCornerShape(20.dp),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = shape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = containerColor,
         ),
     ) {
         Column(modifier = Modifier.padding(contentPadding)) {
             if (!title.isNullOrBlank()) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -266,6 +298,7 @@ fun StetSwitchRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SheetActionFooter(
     primaryLabel: String,
@@ -283,11 +316,18 @@ fun SheetActionFooter(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (secondaryLabel != null && onSecondary != null) {
-            OutlinedButton(onClick = onSecondary) {
+            OutlinedButton(
+                onClick = onSecondary,
+                shapes = ButtonDefaults.shapes(),
+            ) {
                 Text(secondaryLabel)
             }
         }
-        Button(onClick = onPrimary, enabled = primaryEnabled) {
+        Button(
+            onClick = onPrimary,
+            enabled = primaryEnabled,
+            shapes = ButtonDefaults.shapes(),
+        ) {
             Text(primaryLabel)
         }
     }
@@ -375,13 +415,18 @@ fun ReadingStatusBadge(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PlayBooksPreviewButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    TextButton(onClick = onClick, modifier = modifier) {
+    TextButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier,
+    ) {
         Icon(
             imageVector = StetIcons.OpenInNew,
             contentDescription = null,

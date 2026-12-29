@@ -17,18 +17,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import it.rfmariano.stet.R
@@ -38,9 +43,11 @@ import it.rfmariano.stet.model.ReadingPlanItem
 import it.rfmariano.stet.ui.components.BookCoverArt
 import it.rfmariano.stet.ui.components.SheetActionFooter
 import it.rfmariano.stet.ui.components.StetSwitchRow
+import it.rfmariano.stet.ui.components.groupedItemShape
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ReadingPlanSheet(
     config: ReadingPlanConfig,
@@ -50,10 +57,37 @@ fun ReadingPlanSheet(
     onSaveAllToTbr: (List<ReadingPlanItem>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    val countSliderState = rememberSliderState(
+        value = config.count.toFloat(),
+        steps = 8,
+        trackRange = 3f..12f,
+    )
+    val ratioSliderState = rememberSliderState(
+        value = config.targetFictionRatio.toFloat(),
+        steps = 0,
+        trackRange = 0f..1f,
+    )
+
+    LaunchedEffect(config.count) {
+        if (countSliderState.value.roundToInt() != config.count) {
+            countSliderState.value = config.count.toFloat()
+        }
+    }
+    LaunchedEffect(config.targetFictionRatio) {
+        val target = config.targetFictionRatio.toFloat()
+        if (abs(ratioSliderState.value - target) > 0.01f) {
+            ratioSliderState.value = target
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -71,51 +105,66 @@ fun ReadingPlanSheet(
 
             Text(
                 text = stringResource(R.string.plan_books_count, config.count),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
             )
             Slider(
-                value = config.count.toFloat(),
-                onValueChange = { v -> onConfigChange { it.copy(count = v.roundToInt().coerceIn(3, 12)) } },
-                valueRange = 3f..12f,
-                steps = 8,
+                state = countSliderState,
+                onValueChange = { v ->
+                    countSliderState.value = v
+                    onConfigChange { it.copy(count = v.roundToInt().coerceIn(3, 12)) }
+                },
             )
 
             Text(
                 text = stringResource(R.string.plan_fiction_ratio, (config.targetFictionRatio * 100).roundToInt()),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
             )
             Slider(
-                value = config.targetFictionRatio.toFloat(),
-                onValueChange = { v -> onConfigChange { it.copy(targetFictionRatio = v.toDouble()) } },
-                valueRange = 0f..1f,
-            )
-
-            StetSwitchRow(
-                label = stringResource(R.string.plan_include_tbr),
-                checked = config.includeTbr,
-                onCheckedChange = { checked -> onConfigChange { it.copy(includeTbr = checked) } },
-            )
-            StetSwitchRow(
-                label = stringResource(R.string.plan_series_guard),
-                checked = config.enforceSeriesOrder,
-                onCheckedChange = { checked -> onConfigChange { it.copy(enforceSeriesOrder = checked) } },
-            )
-            StetSwitchRow(
-                label = stringResource(R.string.plan_diverse_countries),
-                checked = config.preferDiverseCountries && config.preferDiverseEras,
-                onCheckedChange = { checked ->
-                    onConfigChange { it.copy(preferDiverseCountries = checked, preferDiverseEras = checked) }
+                state = ratioSliderState,
+                onValueChange = { v ->
+                    ratioSliderState.value = v
+                    onConfigChange { it.copy(targetFictionRatio = v.toDouble()) }
                 },
             )
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    StetSwitchRow(
+                        label = stringResource(R.string.plan_include_tbr),
+                        checked = config.includeTbr,
+                        onCheckedChange = { checked -> onConfigChange { it.copy(includeTbr = checked) } },
+                    )
+                    StetSwitchRow(
+                        label = stringResource(R.string.plan_series_guard),
+                        checked = config.enforceSeriesOrder,
+                        onCheckedChange = { checked -> onConfigChange { it.copy(enforceSeriesOrder = checked) } },
+                    )
+                    StetSwitchRow(
+                        label = stringResource(R.string.plan_diverse_countries),
+                        checked = config.preferDiverseCountries && config.preferDiverseEras,
+                        onCheckedChange = { checked ->
+                            onConfigChange { it.copy(preferDiverseCountries = checked, preferDiverseEras = checked) }
+                        },
+                    )
+                }
+            }
 
             if (plan == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 16.dp),
+                        .padding(vertical = 20.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                    ContainedLoadingIndicator(modifier = Modifier.size(44.dp))
                 }
             } else if (plan.items.isNotEmpty()) {
                 Text(
@@ -130,55 +179,60 @@ fun ReadingPlanSheet(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(top = 4.dp),
                 )
-                plan.items.forEachIndexed { idx, item ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    plan.items.forEachIndexed { idx, item ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = groupedItemShape(index = idx, count = plan.items.size),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ),
                         ) {
-                            BookCoverArt(
-                                title = item.title,
-                                author = item.author,
-                                coverUrl = item.coverUrl,
-                                isbn = item.isbn,
-                                compact = true,
+                            Row(
                                 modifier = Modifier
-                                    .width(42.dp)
-                                    .aspectRatio(2f / 3f),
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${idx + 1}. ${item.title}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                BookCoverArt(
+                                    title = item.title,
+                                    author = item.author,
+                                    coverUrl = item.coverUrl,
+                                    isbn = item.isbn,
+                                    compact = true,
+                                    modifier = Modifier
+                                        .width(42.dp)
+                                        .aspectRatio(2f / 3f),
                                 )
-                                Text(
-                                    text = item.author,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (item.isFromTbr) {
-                                    Spacer(Modifier.height(4.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.plan_tbr_badge),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${idx + 1}. ${item.title}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = item.author,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (item.isFromTbr) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.plan_tbr_badge),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
