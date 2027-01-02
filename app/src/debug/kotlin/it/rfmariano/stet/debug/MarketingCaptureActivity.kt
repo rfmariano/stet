@@ -17,6 +17,7 @@ import it.rfmariano.stet.data.InMemoryUiPreferences
 import it.rfmariano.stet.data.LibraryStorage
 import it.rfmariano.stet.data.StarterShelfSeed
 import it.rfmariano.stet.data.UiPreferences
+import it.rfmariano.stet.model.LanguageOption
 import it.rfmariano.stet.model.LibrarySnapshot
 import it.rfmariano.stet.model.ThemeMode
 import it.rfmariano.stet.navigation.HomeTab
@@ -79,20 +80,31 @@ class MarketingCaptureActivity : ComponentActivity() {
             scope = lifecycleScope,
         )
 
+        val captureLanguageOption = LanguageOption.entries.firstOrNull {
+            it.languageTag.equals(locale.language, ignoreCase = true)
+        } ?: LanguageOption.SYSTEM
+        val captureUiPrefs = InMemoryUiPreferences(
+            UiPreferences(
+                themeMode = themeMode,
+                dynamicColor = false,
+                language = captureLanguageOption,
+            ),
+        )
+
         val shelfVm = ShelfViewModel(ephemeralRepo, appContainer.discoverySource)
         val duelVm = DuelViewModel(ephemeralRepo)
         val discoverVm = DiscoverViewModel(
-            ephemeralRepo,
-            appContainer.tasteGraphStore,
-            appContainer.discoverySource,
-            appContainer.previewResolver,
+            repository = ephemeralRepo,
+            graphStore = appContainer.tasteGraphStore,
+            discoverySource = appContainer.discoverySource,
+            previewResolver = appContainer.previewResolver,
+            uiPreferencesPort = captureUiPrefs,
+            systemLocaleProvider = { locale.language },
         )
         val detailVm = BookDetailViewModel(ephemeralRepo, appContainer.previewResolver)
         val settingsVm = SettingsViewModel(
             repository = ephemeralRepo,
-            uiPreferencesPort = InMemoryUiPreferences(
-                UiPreferences(themeMode = themeMode, dynamicColor = false),
-            ),
+            uiPreferencesPort = captureUiPrefs,
             discoverySource = appContainer.discoverySource,
             googleBooksClient = appContainer.googleBooksClient,
         )

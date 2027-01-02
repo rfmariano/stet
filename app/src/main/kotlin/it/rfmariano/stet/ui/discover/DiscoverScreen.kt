@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +54,7 @@ import it.rfmariano.stet.model.TasteProfile
 import it.rfmariano.stet.ui.components.BookCoverArt
 import it.rfmariano.stet.ui.components.PlayBooksPreviewButton
 import it.rfmariano.stet.ui.components.StetSectionCard
+import it.rfmariano.stet.ui.localization.DomainStringFormatter
 import it.rfmariano.stet.ui.theme.StetIcons
 import kotlin.math.floor
 
@@ -68,6 +70,7 @@ fun DiscoverScreen(
     onPreview: (DiscoveryRecommendation) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onCoverLoadFailed: (DiscoveryRecommendation) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -152,6 +155,7 @@ fun DiscoverScreen(
                         onSaveToTbr = { onSaveToTbr(rec) },
                         onDismiss = { onDismiss(rec) },
                         onPreview = { onPreview(rec) },
+                        onCoverLoadFailed = { onCoverLoadFailed(rec) },
                     )
                 }
             }
@@ -201,9 +205,13 @@ private fun TasteDnaCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
+            val resources = LocalResources.current
+            val summaryText = remember(resources, profile.summaryDetail, profile.summary) {
+                DomainStringFormatter.formatTasteSummary(resources, profile)
+            }
             Spacer(Modifier.height(10.dp))
             Text(
-                text = profile.summary,
+                text = summaryText,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -221,12 +229,15 @@ private fun TasteDnaCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     profile.topThemes.forEach { theme ->
+                        val themeLabel = remember(resources, theme.tag, theme.label) {
+                            DomainStringFormatter.formatThemeLabel(resources, theme.tag)
+                        }
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer,
                         ) {
                             Text(
-                                text = theme.label,
+                                text = themeLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -249,9 +260,9 @@ private fun TasteDnaCard(
             }
 
             if (profile.dislikedSignals.isNotEmpty()) {
-                val dislikedText = remember(profile.dislikedSignals) {
+                val dislikedText = remember(resources, profile.dislikedSignals) {
                     profile.dislikedSignals.take(3).joinToString(" · ") { sig ->
-                        if (sig.referenceNote.isNotBlank()) "${sig.label} (${sig.referenceNote})" else sig.label
+                        DomainStringFormatter.formatDislikedSignal(resources, sig)
                     }
                 }
                 Spacer(Modifier.height(4.dp))
@@ -305,7 +316,9 @@ private fun RecommendationCard(
     onSaveToTbr: () -> Unit,
     onDismiss: () -> Unit,
     onPreview: () -> Unit,
+    onCoverLoadFailed: () -> Unit,
 ) {
+    val resources = LocalResources.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -322,6 +335,7 @@ private fun RecommendationCard(
                     coverUrl = rec.coverUrl,
                     isbn = rec.isbn,
                     compact = true,
+                    onCoverLoadFailed = onCoverLoadFailed,
                     modifier = Modifier
                         .width(64.dp)
                         .aspectRatio(2f / 3f),
@@ -412,10 +426,13 @@ private fun RecommendationCard(
                             }
                         }
                     }
-                    if (rec.reason.isNotBlank()) {
+                    val localizedReason = remember(resources, rec.reasonSpec, rec.reason) {
+                        DomainStringFormatter.formatReason(resources, rec)
+                    }
+                    if (localizedReason.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = rec.reason,
+                            text = localizedReason,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,

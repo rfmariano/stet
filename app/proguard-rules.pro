@@ -4,6 +4,7 @@
 -dontnote kotlinx.serialization.AnnotationsKt
 
 -keep,includedescriptorclasses class it.rfmariano.stet.model.**$$serializer { *; }
+-keep class it.rfmariano.stet.model.RecommendationReasonSpec { *; }
 
 # OkHttp / Coil optional platform hooks
 -dontwarn okhttp3.internal.platform.**

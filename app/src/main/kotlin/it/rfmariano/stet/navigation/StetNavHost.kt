@@ -631,6 +631,7 @@ private fun HomeTabContent(
                     discoverViewModel.resolvePreviewUrl(rec, onOpenPreview)
                 },
                 onOpenSettings = onOpenSettings,
+                onCoverLoadFailed = discoverViewModel::recoverMissingCover,
             )
         }
     }

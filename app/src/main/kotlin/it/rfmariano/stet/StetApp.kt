@@ -14,9 +14,12 @@ import it.rfmariano.stet.data.source.GoogleBooksClient
 import it.rfmariano.stet.data.source.HttpJsonClient
 import it.rfmariano.stet.data.source.OpenLibraryClient
 import it.rfmariano.stet.data.source.PlayBooksPreviewResolver
+import it.rfmariano.stet.domain.discovery.EditionLocalizationRequest
+import it.rfmariano.stet.domain.text.ReadingLanguagePolicy
 import it.rfmariano.stet.model.BookSourcePreference
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import okhttp3.OkHttpClient
 
 /**
@@ -88,13 +91,27 @@ class StetContainer(app: Application) {
             repository.isLoaded.value &&
                 repository.snapshot.value.settings.searchSource != BookSourcePreference.NONE
         },
-        preferredLanguageProvider = { uiPreferencesStore.state.value.language.languageTag.orEmpty() },
+        preferredLanguageProvider = {
+            ReadingLanguagePolicy.resolve(
+                books = repository.snapshot.value.books,
+                explicitAppLanguage = uiPreferencesStore.state.value.language.languageTag,
+                systemLocaleLanguage = Locale.getDefault().language,
+            ).editionTargetLanguage
+        },
         editionLocalizer = { title, author, workKey, targetLang ->
-            if (workKey.isNotBlank()) {
-                openLibraryClient.localizeEdition(title, author, workKey, targetLang)
-                    ?: discoverySource.localizeEdition(title, author, workKey, targetLang)
+            val req = EditionLocalizationRequest(
+                title = title,
+                author = author,
+                workKey = workKey,
+                targetLanguage = targetLang,
+            )
+            if (workKey.isNotBlank() &&
+                repository.snapshot.value.settings.searchSource != BookSourcePreference.NONE
+            ) {
+                openLibraryClient.localizeEdition(req)
+                    ?: discoverySource.localizeEdition(req)
             } else {
-                discoverySource.localizeEdition(title, author, workKey, targetLang)
+                discoverySource.localizeEdition(req)
             }
         },
     )

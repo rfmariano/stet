@@ -126,6 +126,7 @@ class StetViewModelFactory(
             graphStore = container.tasteGraphStore,
             discoverySource = container.discoverySource,
             previewResolver = container.previewResolver,
+            uiPreferencesPort = container.uiPreferencesStore,
         ) as T
         modelClass.isAssignableFrom(BookDetailViewModel::class.java) -> BookDetailViewModel(
             repository = container.repository,

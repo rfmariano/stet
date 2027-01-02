@@ -264,7 +264,7 @@ fun SettingsScreen(
                     SettingsItem(
                         icon = StetIcons.Search,
                         title = stringResource(R.string.settings_search_source),
-                        value = stringResource(sourceLabelRes(settings.searchSource)),
+                        value = sourceSummaryLabel(settings.searchSource, settings.googleBooksApiKey),
                         shapes = ListItemDefaults.segmentedShapes(0, 4),
                         modifier = Modifier.testTag("settings_search_source"),
                         onClick = { activeSheet = SettingsSheet.SEARCH_SOURCE },
@@ -272,7 +272,7 @@ fun SettingsScreen(
                     SettingsItem(
                         icon = StetIcons.PhotoLibrary,
                         title = stringResource(R.string.settings_cover_source),
-                        value = stringResource(sourceLabelRes(settings.coverSource)),
+                        value = sourceSummaryLabel(settings.coverSource, settings.googleBooksApiKey),
                         shapes = ListItemDefaults.segmentedShapes(1, 4),
                         modifier = Modifier.testTag("settings_cover_source"),
                         onClick = { activeSheet = SettingsSheet.COVER_SOURCE },
@@ -409,6 +409,14 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.settings_graph_attribution),
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -701,6 +709,14 @@ private fun defaultTabIcon(tab: DefaultStartTab): ImageVector = when (tab) {
     DefaultStartTab.DUEL -> StetIcons.CompareArrows
     DefaultStartTab.DISCOVER -> StetIcons.AutoAwesome
 }
+
+@Composable
+private fun sourceSummaryLabel(pref: BookSourcePreference, googleBooksApiKey: String): String =
+    if (pref == BookSourcePreference.GOOGLE_BOOKS && googleBooksApiKey.isBlank()) {
+        stringResource(R.string.source_google_books_key_required)
+    } else {
+        stringResource(sourceLabelRes(pref))
+    }
 
 private fun sourceLabelRes(pref: BookSourcePreference): Int = when (pref) {
     BookSourcePreference.OPEN_LIBRARY -> R.string.source_open_library

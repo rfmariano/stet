@@ -1,6 +1,10 @@
 package it.rfmariano.stet.ui
 
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -14,7 +18,17 @@ import it.rfmariano.stet.data.StarterShelfSeed
 import it.rfmariano.stet.data.UiPreferences
 import it.rfmariano.stet.domain.ranking.PairwiseRankingEngine
 import it.rfmariano.stet.model.AppSettings
+import it.rfmariano.stet.model.DiscoveryRecommendation
+import it.rfmariano.stet.model.DislikedSignal
+import it.rfmariano.stet.model.DislikedSignalKind
+import it.rfmariano.stet.model.EraBucket
+import it.rfmariano.stet.model.RecommendationReasonSpec
+import it.rfmariano.stet.model.TasteProfile
+import it.rfmariano.stet.model.TasteSummary
+import it.rfmariano.stet.model.ThemeAffinity
 import it.rfmariano.stet.model.ThemeMode
+import it.rfmariano.stet.ui.discover.DiscoverScreen
+import it.rfmariano.stet.ui.discover.DiscoverUiState
 import it.rfmariano.stet.ui.duel.DuelMode
 import it.rfmariano.stet.ui.duel.DuelScreen
 import it.rfmariano.stet.ui.duel.DuelUiState
@@ -24,6 +38,7 @@ import it.rfmariano.stet.ui.shelf.RankedShelfItem
 import it.rfmariano.stet.ui.shelf.ShelfScreen
 import it.rfmariano.stet.ui.shelf.ShelfUiState
 import it.rfmariano.stet.ui.theme.StetTheme
+import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
 
@@ -157,5 +172,61 @@ class StetUiTest {
         composeRule.onNodeWithTag("settings_amoled_black").assertIsNotEnabled()
         composeRule.onNodeWithTag("settings_language").performClick()
         composeRule.onNodeWithText("Italiano").assertIsDisplayed()
+    }
+
+    @Test
+    fun discoverScreen_italianLocaleLocalizesTasteDnaThemesAndReasons() {
+        val itConfig = Configuration(composeRule.activity.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag("it"))
+        }
+        val itCtx = composeRule.activity.createConfigurationContext(itConfig)
+        val profile = TasteProfile(
+            topThemes = listOf(ThemeAffinity("space-opera", "Space Opera", 0.9, 3)),
+            dislikedSignals = listOf(
+                DislikedSignal(
+                    label = "Self-Help",
+                    score = 0.5,
+                    referenceNote = "e.g. Demo",
+                    kind = DislikedSignalKind.Theme("self-help", "Demo"),
+                ),
+            ),
+            dominantEraBucket = EraBucket.PRE_1900,
+            summaryDetail = TasteSummary.ThemesAndEra(listOf("space-opera"), EraBucket.PRE_1900),
+        )
+        val rec = DiscoveryRecommendation(
+            id = "r1",
+            title = "Hyperion",
+            author = "Dan Simmons",
+            matchScore = 92,
+            reason = "Because you liked Dune",
+            reasonSpec = RecommendationReasonSpec(RecommendationReasonSpec.KIND_BECAUSE_YOU_LIKED, "Dune"),
+        )
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalResources provides itCtx.resources,
+                LocalConfiguration provides itConfig,
+            ) {
+                StetTheme {
+                    DiscoverScreen(
+                        uiState = DiscoverUiState(
+                            isGraphLoading = false,
+                            tasteProfile = profile,
+                            recommendations = listOf(rec),
+                        ),
+                        onFilterChange = {},
+                        onRefreshLive = {},
+                        onOpenReadingPlan = {},
+                        onSaveToTbr = {},
+                        onDismiss = {},
+                        onPreview = {},
+                        onOpenSettings = {},
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("Epopea spaziale").assertIsDisplayed()
+        composeRule.onNodeWithText("Perché ti è piaciuto Dune").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Space Opera", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("Because you liked", substring = true).assertCountEquals(0)
     }
 }

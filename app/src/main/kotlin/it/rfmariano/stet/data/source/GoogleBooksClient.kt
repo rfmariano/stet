@@ -1,5 +1,8 @@
 package it.rfmariano.stet.data.source
 
+import it.rfmariano.stet.domain.discovery.EditionCandidate
+import it.rfmariano.stet.domain.discovery.EditionLocalizationRequest
+import it.rfmariano.stet.domain.discovery.EditionVerifier
 import it.rfmariano.stet.domain.text.BookTextMatcher
 import it.rfmariano.stet.domain.text.LanguageDetector
 import it.rfmariano.stet.model.BookSearchResult
@@ -7,12 +10,11 @@ import it.rfmariano.stet.model.LocalizedEdition
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Google Books API v1 client built on the shared cached `HttpJsonClient`.
+ * Google Books API v1 client built on the shared cached [HttpJsonClient].
  *
- * Optimizations & fixes:
- * - P8a: Full `fields=` projection mask to minimize response payloads.
- * - Fixes `lookupByIsbn` to preserve `firstPublishYear`.
- * - Supports optional user API key and key validation.
+ * Strictly verifies localized editions via [EditionVerifier] across BOTH `title` and `subtitle`
+ * (preventing wrong-volume swaps like "Libro quinto" for Book #1 and multilingual box sets like
+ * "La trilogia" for Book #4).
  */
 class GoogleBooksClient(
     private val http: HttpJsonClient,
@@ -55,6 +57,8 @@ class GoogleBooksClient(
         val results = searchBooks(query, limit = 5)
         return results.firstOrNull {
             it.coverUrl.isNotBlank() &&
+                !BookTextMatcher.isSpamOrBoxSetTitle(it.title) &&
+                EditionVerifier.matchesExpectedInstallment(title, 0.0, it.title) &&
                 BookTextMatcher.isSameWorkTitle(title, it.title) &&
                 (author.isBlank() || BookTextMatcher.isSameAuthor(author, it.author))
         }?.coverUrl
@@ -74,26 +78,83 @@ class GoogleBooksClient(
         author: String,
         workKey: String,
         targetLanguage: String,
+    ): LocalizedEdition? = localizeEdition(
+        EditionLocalizationRequest(
+            title = title,
+            author = author,
+            workKey = workKey,
+            targetLanguage = targetLanguage,
+        ),
+    )
+
+    override suspend fun localizeEdition(
+        request: EditionLocalizationRequest,
     ): LocalizedEdition? {
         if (!hasApiKey()) return null
-        val lang = targetLanguage.lowercase().take(2)
-        val q = listOf(title, author).filter { it.isNotBlank() }.joinToString(" ")
+        val lang = LanguageDetector.normalizeIsoLanguage(request.targetLanguage)
+        if (lang.isEmpty()) return null
+        val normalizedReq = request.copy(targetLanguage = lang)
+        val searchTitle = normalizedReq.localizedTitleHint.ifBlank { normalizedReq.title }
+        val q = listOf(searchTitle, normalizedReq.author).filter { it.isNotBlank() }.joinToString(" ")
         if (q.isBlank()) return null
-        val url = buildUrl(q = q, limit = 8, language = lang)
-        val root = http.getJsonObject(url) ?: return null
-        val match = parseVolumes(root).firstOrNull {
-            (lang.isEmpty() || it.language.equals(lang, ignoreCase = true)) &&
-                (author.isBlank() || BookTextMatcher.isSameAuthor(author, it.author))
-        } ?: return null
-        return LocalizedEdition(
-            title = match.title,
-            author = match.author.ifBlank { author },
-            isbn = match.isbn,
-            workKey = BookTextMatcher.normalizeWorkKey(workKey),
-            coverUrl = match.coverUrl,
-            language = match.language.ifBlank { lang },
-            sourceLabel = SOURCE_LABEL,
+
+        val url = buildUrl(
+            q = q,
+            limit = 10,
+            language = lang,
+            fields = LOCALIZE_VOLUME_FIELDS,
         )
+        val root = http.getJsonObject(url) ?: return null
+        val items = root.arr("items") ?: return null
+
+        var bestEdition: LocalizedEdition? = null
+        var bestScore = Int.MIN_VALUE
+
+        for (el in items) {
+            val item = el as? JsonObject ?: continue
+            val info = item.obj("volumeInfo") ?: continue
+            val itemTitle = info.str("title")
+            val itemSubtitle = info.str("subtitle")
+            val itemAuthor = info.arr("authors")?.firstOrNull()?.asStr().orEmpty()
+            if (itemTitle.isBlank()) continue
+
+            val allIsbns = extractAllIsbns(info)
+            val bestIsbn = extractBestIsbn(info)
+            val cover = extractCover(info)
+            val itemLang = LanguageDetector.normalizeIsoLanguage(info.str("language"))
+            val description = info.str("description")
+
+            val candidate = EditionCandidate(
+                title = itemTitle,
+                subtitle = itemSubtitle,
+                author = itemAuthor.ifBlank { normalizedReq.author },
+                isbn = bestIsbn,
+                allIsbns = allIsbns,
+                workKey = BookTextMatcher.normalizeWorkKey(normalizedReq.workKey),
+                coverUrl = cover,
+                language = itemLang,
+                allLanguages = if (itemLang.isNotEmpty()) listOf(itemLang) else emptyList(),
+                description = description,
+                sourceLabel = SOURCE_LABEL,
+                hasWorkKeyAnchor = false,
+            )
+            if (!EditionVerifier.verify(normalizedReq, candidate)) continue
+
+            val score = EditionVerifier.scoreVerifiedCandidate(normalizedReq, candidate)
+            if (score > bestScore) {
+                bestScore = score
+                bestEdition = LocalizedEdition(
+                    title = itemTitle,
+                    author = itemAuthor.ifBlank { normalizedReq.author },
+                    isbn = bestIsbn,
+                    workKey = BookTextMatcher.normalizeWorkKey(normalizedReq.workKey),
+                    coverUrl = cover,
+                    language = itemLang.ifBlank { lang },
+                    sourceLabel = SOURCE_LABEL,
+                )
+            }
+        }
+        return bestEdition
     }
 
     suspend fun validateApiKey(candidateKey: String): Boolean {
@@ -111,9 +172,11 @@ class GoogleBooksClient(
             val item = el as? JsonObject ?: continue
             val info = item.obj("volumeInfo") ?: continue
             val title = info.str("title")
+            val subtitle = info.str("subtitle")
+            val combinedTitle = if (subtitle.isBlank()) title else "$title: $subtitle"
             val author = info.arr("authors")?.firstOrNull()?.asStr().orEmpty()
             if (title.isBlank() || author.isBlank()) continue
-            if (BookTextMatcher.isSpamOrBoxSetTitle(title)) continue
+            if (BookTextMatcher.isSpamOrBoxSetTitle(combinedTitle)) continue
 
             val year = HttpJsonClient.extractYear(info.str("publishedDate"))
             val isbn = extractBestIsbn(info)
@@ -140,13 +203,18 @@ class GoogleBooksClient(
         return out
     }
 
-    private fun buildUrl(q: String, limit: Int, language: String): String {
+    private fun buildUrl(
+        q: String,
+        limit: Int,
+        language: String,
+        fields: String = VOLUME_FIELDS,
+    ): String {
         val sb = StringBuilder(BASE_URL)
         sb.append("?q=").append(HttpJsonClient.encodeQuery(q))
         sb.append("&maxResults=").append(limit)
         sb.append("&printType=books")
-        sb.append("&fields=").append(HttpJsonClient.encodeQuery(VOLUME_FIELDS))
-        val lang = language.lowercase().take(2)
+        sb.append("&fields=").append(HttpJsonClient.encodeQuery(fields))
+        val lang = LanguageDetector.normalizeIsoLanguage(language)
         if (lang.isNotEmpty()) {
             sb.append("&langRestrict=").append(lang)
         }
@@ -155,6 +223,17 @@ class GoogleBooksClient(
             sb.append("&key=").append(HttpJsonClient.encodeQuery(key))
         }
         return sb.toString()
+    }
+
+    private fun extractAllIsbns(info: JsonObject): List<String> {
+        val ids = info.arr("industryIdentifiers") ?: return emptyList()
+        val out = ArrayList<String>(ids.size)
+        for (el in ids) {
+            val idObj = el as? JsonObject ?: continue
+            val clean = BookTextMatcher.cleanIsbn(idObj.str("identifier"))
+            if (clean.isNotEmpty() && clean !in out) out.add(clean)
+        }
+        return out
     }
 
     private fun extractBestIsbn(info: JsonObject): String {
@@ -181,6 +260,8 @@ class GoogleBooksClient(
         const val SOURCE_LABEL = "Google Books"
         private const val BASE_URL = "https://www.googleapis.com/books/v1/volumes"
         private const val VOLUME_FIELDS =
-            "items(volumeInfo(title,authors,publishedDate,industryIdentifiers,categories,imageLinks,language))"
+            "items(volumeInfo(title,subtitle,authors,publishedDate,industryIdentifiers,categories,imageLinks,language))"
+        private const val LOCALIZE_VOLUME_FIELDS =
+            "items(volumeInfo(title,subtitle,authors,publishedDate,industryIdentifiers,categories,imageLinks,language,description))"
     }
 }

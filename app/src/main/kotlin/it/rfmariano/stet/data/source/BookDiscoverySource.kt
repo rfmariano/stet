@@ -1,7 +1,13 @@
 package it.rfmariano.stet.data.source
 
+import it.rfmariano.stet.domain.discovery.EditionLocalizationRequest
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.LocalizedEdition
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 sealed interface BookSearchOutcome {
     data class Success(val results: List<BookSearchResult>) : BookSearchOutcome
@@ -31,4 +37,33 @@ interface BookDiscoverySource {
         workKey: String = "",
         targetLanguage: String,
     ): LocalizedEdition? = null
+
+    suspend fun localizeEdition(
+        request: EditionLocalizationRequest,
+    ): LocalizedEdition? = localizeEdition(
+        title = request.title,
+        author = request.author,
+        workKey = request.workKey,
+        targetLanguage = request.targetLanguage,
+    )
+
+    /**
+     * Batch-localizes multiple works into [targetLanguage], returning verified [LocalizedEdition]s
+     * keyed by [EditionLocalizationRequest.requestKey]. Implementations may issue batched HTTP calls.
+     */
+    suspend fun localizeEditionsBatch(
+        requests: List<EditionLocalizationRequest>,
+        targetLanguage: String,
+    ): Map<String, LocalizedEdition> = coroutineScope {
+        if (requests.isEmpty()) return@coroutineScope emptyMap()
+        val semaphore = Semaphore(4)
+        requests.map { req ->
+            async {
+                val localized = semaphore.withPermit {
+                    localizeEdition(req.copy(targetLanguage = targetLanguage))
+                }
+                if (localized != null) req.requestKey() to localized else null
+            }
+        }.awaitAll().filterNotNull().toMap()
+    }
 }

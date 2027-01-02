@@ -22,22 +22,33 @@ sealed interface TasteGraphState {
  * Lazy singleton async loader for Stet's bundled CC0 taste graph (`stet_taste_graph.fcfg`).
  * Defers GZIP decompression until first access so cold-start shelf/duel sessions pay zero graph RAM/CPU.
  */
-class TasteGraphStore(
-    private val assetManager: AssetManager,
-    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher),
+class TasteGraphStore private constructor(
+    private val loader: () -> TasteGraph?,
+    private val scope: CoroutineScope,
+    initialState: TasteGraphState = TasteGraphState.Loading,
 ) {
-    private val started = AtomicBoolean(false)
-    private val _state = MutableStateFlow<TasteGraphState>(TasteGraphState.Loading)
+    constructor(
+        assetManager: AssetManager,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + ioDispatcher),
+    ) : this(
+        loader = {
+            assetManager.open(ASSET_NAME).use { input ->
+                TasteGraph.loadFromStream(input)
+            }
+        },
+        scope = scope,
+    )
+
+    private val started = AtomicBoolean(initialState !is TasteGraphState.Loading)
+    private val _state = MutableStateFlow(initialState)
     val state: StateFlow<TasteGraphState> = _state.asStateFlow()
 
     fun ensureLoaded() {
         if (!started.compareAndSet(false, true)) return
         scope.launch {
             val graph = try {
-                assetManager.open(ASSET_NAME).use { input ->
-                    TasteGraph.loadFromStream(input)
-                }
+                loader()
             } catch (_: Exception) {
                 null
             }
@@ -47,5 +58,14 @@ class TasteGraphStore(
 
     companion object {
         const val ASSET_NAME = "stet_taste_graph.fcfg"
+
+        fun fromPreloaded(
+            graph: TasteGraph,
+            dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        ): TasteGraphStore = TasteGraphStore(
+            loader = { graph },
+            scope = CoroutineScope(SupervisorJob() + dispatcher),
+            initialState = TasteGraphState.Ready(graph),
+        )
     }
 }
