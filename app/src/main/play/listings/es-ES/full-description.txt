@@ -10,7 +10,7 @@ Crea una estantería a tu medida
 
 Descubre tu próxima lectura en privado
 • Explora tu ADN lector: temas favoritos, autores y preferencias
-• Obtén recomendaciones incluso sin conexión gracias a un grafo de dominio público CC0
+• Obtén recomendaciones incluso sin conexión gracias a un grafo integrado con licencias abiertas (CC0/PD y Wikipedia Citations CC BY 4.0)
 • Genera planes de lectura equilibrados con orden de sagas, balance ficción/no ficción y diversidad
 • Busca portadas, ediciones localizadas y vistas previas de Google Play Libros en Open Library, Apple Books y Google Books
 

@@ -1,4 +1,4 @@
-- Redesigned Settings with Material 3 Expressive sections, live theme previews, and AMOLED black mode.
-- Added in-app language picker (English, Italian, Spanish) and Default start screen setting.
-- Upgraded JSON backup restore with a preview dialog, already-current detection, and user-facing Erase library.
-- Improved book previews to open readable localized editions directly on Google Books and avoid broken catalog links.
+- Upgraded the on-device taste graph (v4) for sharper picks, stronger non-fiction and long-tail discovery, and 13,500+ offline localized titles.
+- Rebuilt recommendation ranking, category filters, and Reading Plans with calibrated match scores and stricter series and DNF guards.
+- Fixed multilingual edition localization and covers to prevent wrong-volume, box-set, and foreign-language swaps.
+- Fully localized Taste DNA, themes, and recommendation reasons in English, Italian, and Spanish.
