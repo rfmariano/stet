@@ -10,7 +10,7 @@ Build a shelf that reflects your taste
 
 Discover what to read next — privately
 • Explore your Taste DNA: favorite themes, authors, and dislikes
-• Get offline-capable recommendations powered by a bundled 100% CC0 public-domain taste graph
+• Get offline-capable recommendations powered by a bundled open-licensed taste graph (CC0/PD and Wikipedia Citations CC BY 4.0)
 • Build balanced reading plans with series-order guards, fiction/non-fiction targets, and diversity constraints
 • Search covers, localized editions, and Google Play Books previews across Open Library, Apple Books, and Google Books
 

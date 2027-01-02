@@ -96,6 +96,7 @@ fun BookCoverArt(
     isbn: String = "",
     compact: Boolean = false,
     shape: Shape = RoundedCornerShape(12.dp),
+    onCoverLoadFailed: (() -> Unit)? = null,
 ) {
     val coverSource = LocalCoverSource.current
     val resolvedUrl = remember(coverSource, coverUrl, isbn) {
@@ -114,6 +115,7 @@ fun BookCoverArt(
     }
     var loadFailed by remember(resolvedUrl) { mutableStateOf(resolvedUrl.isBlank()) }
     var isLoaded by remember(resolvedUrl) { mutableStateOf(false) }
+    var reportedFailure by remember(resolvedUrl) { mutableStateOf(false) }
 
     val context = LocalContext.current
     val imageRequest = remember(context, resolvedUrl) {
@@ -147,7 +149,13 @@ fun BookCoverArt(
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
                 onSuccess = { isLoaded = true },
-                onError = { loadFailed = true },
+                onError = {
+                    loadFailed = true
+                    if (!reportedFailure && coverSource != BookSourcePreference.NONE) {
+                        reportedFailure = true
+                        onCoverLoadFailed?.invoke()
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         }

@@ -1,4 +1,4 @@
-- Ajustes rediseñados en Material 3 Expressive con vistas previas de tema en vivo y modo Negro AMOLED.
-- Añadidos selector de idioma en la app (inglés, italiano, español) y pantalla inicial predeterminada.
-- Restauración de copias JSON mejorada con vista previa, detección sin cambios y opción Borrar biblioteca.
-- Vistas previas de libros mejoradas para abrir ediciones localizadas legibles en Google Libros y evitar enlaces rotos.
+- Actualizado el grafo local (v4) con recomendaciones más precisas, mejor no ficción y libros menos obvios, con más de 13.500 títulos localizados sin conexión.
+- Mejorados el ranking, los filtros por categoría y el Plan de lectura con afinidad calibrada y controles de sagas y abandonados.
+- Corregida la localización de ediciones y portadas para evitar cambios de volumen, cofres e idiomas erróneos.
+- ADN lector, temas y motivos traducidos por completo al español, inglés e italiano.

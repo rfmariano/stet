@@ -42,7 +42,7 @@
       </picture>
       <br>
       <b>For You &amp; Taste DNA</b><br>
-      <sub>Offline CC0 taste graph and reading plans</sub>
+      <sub>Offline taste graph and reading plans</sub>
     </td>
   </tr>
 </table>
@@ -61,14 +61,14 @@ While Stet is in Google Play closed testing, anyone can opt in using the privacy
 
 - Pairwise book duels (Glicko) and binary-search Quick Place for instant ranking
 - On-device taste profile that learns favorite themes, authors, and dislikes
-- Offline-capable recommendations and TBR ranking powered by a bundled CC0 taste graph
+- Offline-capable recommendations and TBR ranking powered by a bundled taste graph (CC0/PD + Wikipedia Citations CC BY 4.0)
 - Reading Plan Builder with series-order guards, fiction/non-fiction balance, and diversity constraints
 - StoryGraph CSV import, multi-source search/covers, and Google Play Books previews
 - Local-only storage with no account required; light, dark, and dynamic themes
 
 ## Data & Privacy
 
-Your library, rankings, and reading history stay on your device. The bundled recommendation graph is built exclusively from CC0 public-domain data (Open Library, Wikidata, and Wikipedia Clickstream); network access is used only for optional live search, covers, and previews.
+Your library, rankings, and reading history stay on your device. The bundled recommendation graph (`stet_taste_graph.fcfg` v4) is built from open-licensed public datasets—Open Library, Wikidata, Wikimedia Clickstream, Inventaire.io, and Seattle Public Library (CC0 1.0 / Public Domain), plus non-fiction book co-citations from [Wikipedia Citations (2024)](https://doi.org/10.5281/zenodo.10782978) licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (see [DATA_LICENSES.md](DATA_LICENSES.md)); network access is used only for optional live search, covers, and previews.
 
 ## Development
 
@@ -76,4 +76,4 @@ Install JDK 21, then build the debug APK with `./gradlew :app:assembleDebug` or 
 
 ## License
 
-Code is licensed under [Apache-2.0](LICENSE). The bundled taste graph is dedicated to the public domain under CC0 1.0.
+Code is licensed under [Apache-2.0](LICENSE). The bundled taste graph incorporates CC0 1.0 / Public Domain datasets and non-fiction co-citations derived from Wikipedia Citations (2024) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); full dataset credits and DOIs are listed in [DATA_LICENSES.md](DATA_LICENSES.md).

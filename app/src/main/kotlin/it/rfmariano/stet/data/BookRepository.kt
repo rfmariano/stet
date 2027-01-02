@@ -30,6 +30,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 
 interface LibraryStorage {
     suspend fun load(): LibrarySnapshot
@@ -97,12 +99,50 @@ class FileLibraryStorage(
         if (!file.exists() || file.length() == 0L) {
             return@withContext LibrarySnapshot()
         }
-        try {
-            val content = file.readText(Charsets.UTF_8)
-            json.decodeFromString(LibrarySnapshot.serializer(), content)
+        val content = try {
+            file.readText(Charsets.UTF_8)
         } catch (_: Exception) {
             backupCorruptFile()
-            LibrarySnapshot()
+            return@withContext LibrarySnapshot()
+        }
+        try {
+            json.decodeFromString(LibrarySnapshot.serializer(), content)
+        } catch (_: Exception) {
+            // Defensive recovery: never let ephemeral cachedDiscovery schema drift or corruption
+            // wipe the user's books, duels, dismissals, or settings!
+            tryRecoverSnapshotWithDefensiveCache(content) ?: run {
+                backupCorruptFile()
+                LibrarySnapshot()
+            }
+        }
+    }
+
+    private fun tryRecoverSnapshotWithDefensiveCache(content: String): LibrarySnapshot? {
+        val root = try {
+            json.parseToJsonElement(content) as? JsonObject
+        } catch (_: Exception) {
+            null
+        } ?: return null
+
+        val cachedArray = root["cachedDiscovery"] as? JsonArray
+        val salvagedCache = if (cachedArray != null) {
+            cachedArray.mapNotNull { elem ->
+                try {
+                    json.decodeFromJsonElement(DiscoveryRecommendation.serializer(), elem)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        } else {
+            emptyList()
+        }
+
+        val withoutCache = JsonObject(root.filterKeys { it != "cachedDiscovery" })
+        return try {
+            val core = json.decodeFromJsonElement(LibrarySnapshot.serializer(), withoutCache)
+            core.copy(cachedDiscovery = salvagedCache)
+        } catch (_: Exception) {
+            null
         }
     }
 

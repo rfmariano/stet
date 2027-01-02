@@ -8,7 +8,7 @@ Stet (`it.rfmariano.stet`) is an open-source, private, on-device Android book ra
 - `data/`: Atomic local JSON storage (`BookRepository.kt`), RFC4180 StoryGraph CSV parser (`StoryGraphCsvParser.kt`), singleton CC0 graph loader (`TasteGraphStore.kt`), starter demo seed (`StarterShelfSeed.kt`), and multi-source book/cover/preview clients (`data/source/`).
 - `domain/`: Pure JVM business logic split into acyclic packages:
   - `text/`: ISBN-10/13 normalization (`978`/`979` aware), hoisted regexes + ASCII fastpath title normalization, language detection.
-  - `graph/`: Compact binary `.fcfg` v2 taste graph (`TasteGraph.kt`) using primitive CSR arrays.
+  - `graph/`: Compact binary `.fcfg` v2/v3/v4 taste graph (`TasteGraph.kt`) using primitive CSR arrays (with offline `coverId`, `localizedTitles`, and `secondaryWorkKeys` in v4).
   - `ranking/`: Glicko-1 pairwise rating engine, Swiss matchmaker, binary-search Quick Place, editorial tiers.
   - `preference/`: Primitive gradient-descent signed taste model (`PreferenceModel.kt`) and theme taxonomy.
   - `discovery/`: Author-aware deduplication, series progression guard, two-stage CF scorer, discovery engine, edition localizer, MMR diversity reranker.
@@ -25,5 +25,5 @@ Stet (`it.rfmariano.stet`) is an open-source, private, on-device Android book ra
 ## Conventions
 - Keep all domain logic pure JVM Kotlin with zero Android framework imports so unit tests run fast without Robolectric.
 - Run all heavy ML/CF/search work off the main thread (`Dispatchers.Default` / `Dispatchers.IO`).
-- Keep `dependenciesInfo.includeInApk = false` and 100% CC0 public-domain graph assets for F-Droid compliance.
+- Keep `dependenciesInfo.includeInApk = false` and strictly open, F-Droid-compliant graph assets (CC0/PD + attributed `CC BY 4.0` in `DATA_LICENSES.md`).
 - Follow Conventional Commits (`feat:`, `fix:`, `chore:`, `build:`, `test:`, `docs:`).

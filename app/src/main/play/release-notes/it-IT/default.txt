@@ -1,4 +1,4 @@
-- Impostazioni ridisegnate in Material 3 Expressive con anteprime live del tema e modalità Nero AMOLED.
-- Aggiunti selettore lingua in-app (inglese, italiano, spagnolo) e scelta della schermata iniziale.
-- Ripristino backup JSON migliorato con anteprima dei contenuti, controllo duplicati e opzione Cancella libreria.
-- Anteprime dei libri migliorate per aprire direttamente edizioni localizzate leggibili su Google Libri senza link interrotti.
+- Aggiornato il grafo locale (v4) per consigli più accurati, migliore saggistica e titoli meno ovvi, con oltre 13.500 titoli localizzati offline.
+- Migliorati classifica dei consigli, filtri per categoria e Piano di lettura con punteggi calibrati e controlli su serie e abbandonati.
+- Risolti gli errori di localizzazione e copertine per evitare scambi di volume, cofanetti e lingue errate.
+- DNA letterario, temi e motivazioni completamente tradotti in italiano, inglese e spagnolo.

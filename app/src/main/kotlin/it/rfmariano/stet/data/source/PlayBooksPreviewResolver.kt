@@ -1,5 +1,6 @@
 package it.rfmariano.stet.data.source
 
+import it.rfmariano.stet.domain.discovery.EditionVerifier
 import it.rfmariano.stet.domain.text.BookTextMatcher
 import it.rfmariano.stet.domain.text.LanguageDetector
 import it.rfmariano.stet.model.LocalizedEdition
@@ -16,8 +17,9 @@ import kotlinx.serialization.json.jsonPrimitive
  * - In-memory result cache keyed by ISBN/title+author + effective language
  * - Ebook-only Play Store verification (`filter=ebooks` + `saleInfo.isEbook`) so print-only
  *   Google Books catalog IDs never produce 404 links on Google Play
- * - App-language localization (`hl=<lang>`, strict `volumeInfo.language` preference, and optional
- *   edition title localization for translated works)
+ * - Strict work-title & installment verification (never matches on author alone!)
+ * - App/reading-language localization (`hl=<lang>`, strict `volumeInfo.language` preference,
+ *   and verified edition title localization for translated works)
  */
 class PlayBooksPreviewResolver(
     private val http: HttpJsonClient,
@@ -32,9 +34,9 @@ class PlayBooksPreviewResolver(
     fun isNetworkAllowed(): Boolean = allowNetworkProvider()
 
     fun activeLanguageCode(fallbackLanguage: String = ""): String {
-        val preferred = preferredLanguageProvider().trim().lowercase().take(2)
+        val preferred = LanguageDetector.normalizeIsoLanguage(preferredLanguageProvider())
         if (preferred.isNotEmpty()) return preferred
-        return fallbackLanguage.trim().lowercase().take(2)
+        return LanguageDetector.normalizeIsoLanguage(fallbackLanguage)
     }
 
     fun shouldUseCachedPreviewUrl(cachedUrl: String, bookLanguage: String = ""): Boolean {
@@ -45,7 +47,7 @@ class PlayBooksPreviewResolver(
         ) {
             return false
         }
-        val preferred = preferredLanguageProvider().trim().lowercase().take(2)
+        val preferred = LanguageDetector.normalizeIsoLanguage(preferredLanguageProvider())
         if (preferred.isNotEmpty()) {
             val hlMatch = HL_PARAM_REGEX.find(cachedUrl)?.groupValues?.getOrNull(2)?.lowercase()
             if (hlMatch != preferred) return false
@@ -65,12 +67,14 @@ class PlayBooksPreviewResolver(
         isbn: String = "",
         language: String = "",
         workKey: String = "",
+        series: String = "",
+        expectedSeriesPosition: Double = 0.0,
     ): String? {
         if (!allowNetworkProvider()) return null
 
         val cleanIsbn = isbn.filter { it in '0'..'9' || it == 'X' || it == 'x' }.uppercase()
         val key = apiKeyProvider().trim()
-        val preferredLang = preferredLanguageProvider().trim().lowercase().take(2)
+        val preferredLang = LanguageDetector.normalizeIsoLanguage(preferredLanguageProvider())
         val effectiveLang = activeLanguageCode(language)
 
         val baseCacheKey = BookTextMatcher.isbnCore(isbn).ifEmpty {
@@ -79,12 +83,12 @@ class PlayBooksPreviewResolver(
         val cacheKey = "$baseCacheKey|${BookTextMatcher.normalizeWorkKey(workKey)}|$effectiveLang"
         cache[cacheKey]?.let { return it }
 
-        // Localize English titles/editions when the user explicitly chose a non-English language.
+        // Localize English titles/editions when the resolved reading/UI language is non-English.
         var searchTitle = title
         var searchAuthor = author
         var searchIsbn = cleanIsbn
-        val sourceLang = language.trim().lowercase().take(2)
-            .ifBlank { LanguageDetector.detectLanguageFromIsbn(cleanIsbn) }
+        val sourceLang = LanguageDetector.normalizeIsoLanguage(language)
+            .ifBlank { LanguageDetector.detectLanguageFromIsbnExtended(cleanIsbn) }
             .ifBlank { LanguageDetector.detectLanguageFromText(title) }
         val needsLocalization = preferredLang.isNotEmpty() &&
             preferredLang != "en" &&
@@ -121,9 +125,9 @@ class PlayBooksPreviewResolver(
         }
 
         val resolved = concurrencyGate.withPermit {
-            // 1) If we have a target-language ISBN, try ISBN ebook lookup first.
+            // 1) If we have a verified target-language ISBN, try ISBN ebook lookup first.
             val canUseIsbn = (searchIsbn.length == 10 || searchIsbn.length == 13) &&
-                (preferredLang.isEmpty() || !needsLocalization || LanguageDetector.detectLanguageFromIsbn(searchIsbn) == preferredLang)
+                (preferredLang.isEmpty() || !needsLocalization || LanguageDetector.detectLanguageFromIsbnExtended(searchIsbn) == preferredLang)
             if (canUseIsbn) {
                 val isbnHit = queryPlayEbook(
                     query = "isbn:$searchIsbn",
@@ -133,11 +137,14 @@ class PlayBooksPreviewResolver(
                     strictTitleMatch = false,
                     strictLanguageMatch = preferredLang.isNotEmpty(),
                     apiKey = key,
+                    series = series,
+                    expectedSeriesPosition = expectedSeriesPosition,
                 )
                 if (!isbnHit.isNullOrBlank()) return@withPermit isbnHit
             }
 
-            // 2) Search by title + author restricted to ebooks first, then readable print previews.
+            // 2) Search by verified title + author restricted to ebooks first, then readable print previews.
+            // Never perform an author-only relaxed query (prevents opening wrong books / box sets!).
             val textQuery = listOf(searchTitle, searchAuthor).filter { it.isNotBlank() }.joinToString(" ")
             if (textQuery.isNotBlank()) {
                 for (filter in listOf("ebooks", "partial")) {
@@ -150,23 +157,10 @@ class PlayBooksPreviewResolver(
                         strictLanguageMatch = preferredLang.isNotEmpty(),
                         apiKey = key,
                         filter = filter,
+                        series = series,
+                        expectedSeriesPosition = expectedSeriesPosition,
                     )
                     if (!textHit.isNullOrBlank()) return@withPermit textHit
-                }
-
-                // 3) If title wasn't localized, try original title + author with strict target language & author match.
-                if (preferredLang.isNotEmpty() && searchTitle == title) {
-                    val relaxedHit = queryPlayEbook(
-                        query = textQuery,
-                        expectedTitle = searchTitle,
-                        expectedAuthor = searchAuthor,
-                        expectedLanguage = effectiveLang,
-                        strictTitleMatch = false,
-                        strictLanguageMatch = true,
-                        apiKey = key,
-                        filter = "ebooks",
-                    )
-                    if (!relaxedHit.isNullOrBlank()) return@withPermit relaxedHit
                 }
             }
             null
@@ -187,12 +181,14 @@ class PlayBooksPreviewResolver(
         strictLanguageMatch: Boolean,
         apiKey: String,
         filter: String = "ebooks",
+        series: String = "",
+        expectedSeriesPosition: Double = 0.0,
     ): String? {
         val sb = StringBuilder("https://www.googleapis.com/books/v1/volumes?q=")
         sb.append(HttpJsonClient.encodeQuery(query))
         sb.append("&filter=").append(filter).append("&maxResults=10&fields=")
         sb.append(HttpJsonClient.encodeQuery(PREVIEW_FIELDS))
-        val lang = expectedLanguage.lowercase().take(2)
+        val lang = LanguageDetector.normalizeIsoLanguage(expectedLanguage)
         if (lang.isNotEmpty() && !query.startsWith("isbn:")) {
             sb.append("&langRestrict=").append(lang)
         }
@@ -206,6 +202,8 @@ class PlayBooksPreviewResolver(
             expectedLanguage = lang,
             strictTitleMatch = strictTitleMatch,
             strictLanguageMatch = strictLanguageMatch,
+            series = series,
+            expectedSeriesPosition = expectedSeriesPosition,
         )
     }
 
@@ -216,6 +214,8 @@ class PlayBooksPreviewResolver(
         expectedLanguage: String,
         strictTitleMatch: Boolean,
         strictLanguageMatch: Boolean,
+        series: String = "",
+        expectedSeriesPosition: Double = 0.0,
     ): String? {
         val items = root.arr("items") ?: return null
         var langMatchedBookPreview: String? = null
@@ -231,6 +231,8 @@ class PlayBooksPreviewResolver(
             val accessInfo = item.obj("accessInfo")
 
             val itemTitle = info.str("title")
+            val itemSubtitle = info.str("subtitle")
+            val fullTitle = if (itemSubtitle.isBlank()) itemTitle else "$itemTitle: $itemSubtitle"
             val itemAuthor = info.arr("authors")?.firstOrNull()?.asStr().orEmpty()
             val itemLang = LanguageDetector.normalizeIsoLanguage(info.str("language"))
             val isEbook = saleInfo?.get("isEbook")?.jsonPrimitive?.booleanOrNull == true
@@ -239,12 +241,37 @@ class PlayBooksPreviewResolver(
             val hasReadablePages = viewability.equals("PARTIAL", ignoreCase = true) ||
                 viewability.equals("ALL_PAGES", ignoreCase = true)
 
-            if (BookTextMatcher.isSpamOrBoxSetTitle(itemTitle)) continue
+            if (!BookTextMatcher.isSpamOrBoxSetTitle(expectedTitle) &&
+                BookTextMatcher.isSpamOrBoxSetTitle(fullTitle)
+            ) {
+                continue
+            }
+            if (BookTextMatcher.isAdaptationMismatch(expectedTitle, emptyList(), fullTitle)) {
+                continue
+            }
+            if (!EditionVerifier.matchesExpectedInstallment(expectedTitle, expectedSeriesPosition, fullTitle)) {
+                continue
+            }
             if (expectedAuthor.isNotBlank() && !BookTextMatcher.isSameAuthor(expectedAuthor, itemAuthor)) {
                 continue
             }
-            if (strictTitleMatch && !BookTextMatcher.isSameWorkTitle(expectedTitle, itemTitle)) {
-                continue
+            if (strictTitleMatch) {
+                val titleMatched = EditionVerifier.matchesTitleOrSeriesPrefixed(
+                    anchorTitle = expectedTitle,
+                    candidateTitle = fullTitle,
+                    series = series,
+                    expectedSeriesPosition = expectedSeriesPosition,
+                )
+                if (!titleMatched) continue
+                if (EditionVerifier.isUmbrellaSeriesSubtitleTrap(
+                        anchorTitle = expectedTitle,
+                        candidateTitle = fullTitle,
+                        series = series,
+                        expectedSeriesPosition = expectedSeriesPosition,
+                    )
+                ) {
+                    continue
+                }
             }
             val matchesLanguage = expectedLanguage.isEmpty() || itemLang == expectedLanguage
             if (strictLanguageMatch && !matchesLanguage) {
@@ -300,7 +327,7 @@ class PlayBooksPreviewResolver(
 
     companion object {
         private const val PREVIEW_FIELDS =
-            "items(id,volumeInfo(title,authors,language,previewLink,infoLink),saleInfo(isEbook,buyLink),accessInfo(viewability))"
+            "items(id,volumeInfo(title,subtitle,authors,language,previewLink,infoLink),saleInfo(isEbook,buyLink),accessInfo(viewability))"
         private val PRINT_CATALOG_ID_REGEX = Regex("[?&]id=[^&]*ACAAJ(?:&|$)", RegexOption.IGNORE_CASE)
         private val PRINT_ID_SUFFIX_REGEX = Regex("ACAAJ$", RegexOption.IGNORE_CASE)
         private val HL_PARAM_REGEX = Regex("([?&])hl=([^&]*)")
@@ -323,7 +350,7 @@ class PlayBooksPreviewResolver(
                 .ifBlank { cleanIsbn }
             if (query.isBlank()) return null
             val base = "https://play.google.com/store/search?q=${HttpJsonClient.encodeQuery(query)}&c=books"
-            val lang = language.trim().lowercase().take(2)
+            val lang = LanguageDetector.normalizeIsoLanguage(language)
             return if (lang.isNotEmpty()) "$base&hl=$lang" else base
         }
 

@@ -5,14 +5,13 @@ import it.rfmariano.stet.model.Book
 import it.rfmariano.stet.model.DismissedRecommendation
 
 /**
- * Author-aware library & dismissal deduplicator.
+ * Author-aware library & dismissal deduplicator (pure JVM).
  *
- * Fixes:
- * - Bug #2: Never uses substring containment (`fullCand.contains(ownedKey)`) that let "Dune"
- *   block "Dune Messiah" or "Foundation" block "Foundation and Empire".
- * - Bug B-08: Requires author match on title collisions ("The Outsider" by Camus never blocks
- *   "The Outsider" by Stephen King).
- * - P5: Defers word-set allocation until surname matches.
+ * General upgrades:
+ * - Indexes owned books by exact AND Slavic/European phonetic surnames so cross-script
+ *   transliterations (e.g. Dostoevsky <-> Dostoievski) deduplicate reliably.
+ * - Does not allow unmerged foreign Open Library `workKey` discrepancies to bypass a verified
+ *   `isSameAuthor && isSameWorkTitle` match.
  */
 class LibraryDeduplicator(
     books: List<Book>,
@@ -23,6 +22,7 @@ class LibraryDeduplicator(
     private val ownedWorkKeys = HashSet<String>(books.size)
     private val ownedNodeIndices = HashSet<Int>(matchedNodeByBookId.size)
     private val ownedBySurname = HashMap<String, MutableList<OwnedTitle>>(books.size)
+    private val ownedByPhoneticSurname = HashMap<String, MutableList<OwnedTitle>>(books.size)
     private val dismissedNodeIndices = HashSet<Int>(dismissals.size)
     private val dismissedBySurname = HashMap<String, MutableList<String>>(dismissals.size)
     private val dismissedTitleOnly = ArrayList<String>()
@@ -48,6 +48,9 @@ class LibraryDeduplicator(
                 val ownedEntry = OwnedTitle(book.title, book.author, wk)
                 for (sur in BookTextMatcher.authorSurnames(book.author)) {
                     ownedBySurname.getOrPut(sur) { ArrayList(2) }.add(ownedEntry)
+                }
+                for (ph in BookTextMatcher.phoneticSurnames(book.author)) {
+                    ownedByPhoneticSurname.getOrPut(ph) { ArrayList(2) }.add(ownedEntry)
                 }
             }
         }
@@ -91,7 +94,16 @@ class LibraryDeduplicator(
             if (dismissedBySurname[sur]?.any { BookTextMatcher.isSameWorkTitle(it, title) } == true) return true
             val sameAuthorBooks = ownedBySurname[sur] ?: continue
             for (owned in sameAuthorBooks) {
-                if (wk.isNotEmpty() && owned.workKey.isNotEmpty() && wk != owned.workKey) continue
+                if (!BookTextMatcher.isSameAuthor(owned.rawAuthor, author)) continue
+                if (BookTextMatcher.isSameWorkTitle(owned.rawTitle, title)) {
+                    return true
+                }
+            }
+        }
+        // Phonetic surname fallback for cross-script/European transliterations
+        for (ph in BookTextMatcher.phoneticSurnames(author)) {
+            val sameAuthorBooks = ownedByPhoneticSurname[ph] ?: continue
+            for (owned in sameAuthorBooks) {
                 if (!BookTextMatcher.isSameAuthor(owned.rawAuthor, author)) continue
                 if (BookTextMatcher.isSameWorkTitle(owned.rawTitle, title)) {
                     return true

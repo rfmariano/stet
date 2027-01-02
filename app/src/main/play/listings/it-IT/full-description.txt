@@ -10,7 +10,7 @@ Costruisci la tua libreria personale
 
 Scopri la tua prossima lettura in privato
 • Esplora il tuo DNA letterario: temi preferiti, autori e segnali negativi
-• Ricevi consigli anche offline grazie a un grafo di pubblico dominio CC0 integrato
+• Ricevi consigli anche offline grazie a un grafo integrato con licenze aperte (CC0/PD e Wikipedia Citations CC BY 4.0)
 • Crea piani di lettura bilanciati con ordine delle serie, equilibrio narrativa/saggistica e varietà
 • Cerca copertine, edizioni localizzate e anteprime Google Play Libri su Open Library, Apple Books e Google Books
 

@@ -1,17 +1,22 @@
 package it.rfmariano.stet.data.source
 
+import it.rfmariano.stet.domain.discovery.EditionCandidate
+import it.rfmariano.stet.domain.discovery.EditionLocalizationRequest
+import it.rfmariano.stet.domain.discovery.EditionVerifier
 import it.rfmariano.stet.domain.text.BookTextMatcher
+import it.rfmariano.stet.domain.text.LanguageDetector
 import it.rfmariano.stet.model.BookSearchResult
 import it.rfmariano.stet.model.LocalizedEdition
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Apple Books (iTunes Search API) client built on the shared cached `HttpJsonClient`.
+ * Apple Books (iTunes Search API) client built on the shared cached [HttpJsonClient].
  *
- * Fixes:
- * - Never falls back to an unrelated book by the same author in `findCoverUrl`.
- * - Explicitly tags `language` on localized editions so `rescoreCachedDiscovery` retains
- *   non-English localized picks (Bug #1).
+ * Strictly verifies candidate editions through [EditionVerifier]:
+ * - Never matches on author alone (requires title/series-prefixed identity anchor).
+ * - Verifies edition language via Apple's `description` synopsis field (blocking EN/DE ebooks
+ *   sold in IT/ES storefronts from being stamped as the target language).
+ * - Filters multilingual box sets, study guides, graphic novel adaptations, and wrong volumes.
  */
 class AppleBooksClient(
     private val http: HttpJsonClient,
@@ -40,7 +45,12 @@ class AppleBooksClient(
             val item = el as? JsonObject ?: continue
             val itemTitle = item.str("trackName")
             val itemAuthor = item.str("artistName")
-            // Require BOTH title and author match (fixes author-only wrong-cover fallback bug!)
+            if (itemTitle.isBlank()) continue
+            if (!BookTextMatcher.isSpamOrBoxSetTitle(title) && BookTextMatcher.isSpamOrBoxSetTitle(itemTitle)) {
+                continue
+            }
+            if (BookTextMatcher.isAdaptationMismatch(title, emptyList(), itemTitle)) continue
+            if (!EditionVerifier.matchesExpectedInstallment(title, 0.0, itemTitle)) continue
             if (BookTextMatcher.isSameWorkTitle(title, itemTitle) &&
                 (author.isBlank() || BookTextMatcher.isSameAuthor(author, itemAuthor))
             ) {
@@ -56,38 +66,82 @@ class AppleBooksClient(
         author: String,
         workKey: String,
         targetLanguage: String,
+    ): LocalizedEdition? = localizeEdition(
+        EditionLocalizationRequest(
+            title = title,
+            author = author,
+            workKey = workKey,
+            targetLanguage = targetLanguage,
+        ),
+    )
+
+    override suspend fun localizeEdition(
+        request: EditionLocalizationRequest,
     ): LocalizedEdition? {
-        val lang = targetLanguage.lowercase().take(2)
+        val lang = LanguageDetector.normalizeIsoLanguage(request.targetLanguage)
+        if (lang.isEmpty()) return null
+        val normalizedReq = request.copy(targetLanguage = lang)
         val country = countryForLanguage(lang)
-        val term = listOf(title, author).filter { it.isNotBlank() }.joinToString(" ")
+        val searchTitle = normalizedReq.localizedTitleHint.ifBlank { normalizedReq.title }
+        val term = listOf(searchTitle, normalizedReq.author).filter { it.isNotBlank() }.joinToString(" ")
         if (term.isBlank()) return null
+
         val url = "$BASE_URL?term=${HttpJsonClient.encodeQuery(term)}&media=ebook&entity=ebook" +
-            "&country=$country&limit=8"
+            "&country=$country&limit=10"
         val root = http.getJsonObject(url) ?: return null
         val results = root.arr("results") ?: return null
+
+        var bestEdition: LocalizedEdition? = null
+        var bestScore = Int.MIN_VALUE
+
         for (el in results) {
             val item = el as? JsonObject ?: continue
             val itemTitle = item.str("trackName")
             val itemAuthor = item.str("artistName")
             if (itemTitle.isBlank()) continue
-            if (author.isNotBlank() && !BookTextMatcher.isSameAuthor(author, itemAuthor)) continue
+            val description = item.str("description")
             val art = highResArtwork(item.str("artworkUrl100"))
-            return LocalizedEdition(
+
+            val candidate = EditionCandidate(
                 title = itemTitle,
-                author = itemAuthor.ifBlank { author },
-                isbn = "",
-                workKey = BookTextMatcher.normalizeWorkKey(workKey),
+                author = itemAuthor.ifBlank { normalizedReq.author },
+                workKey = BookTextMatcher.normalizeWorkKey(normalizedReq.workKey),
                 coverUrl = art,
-                language = lang,
+                description = description,
                 sourceLabel = SOURCE_LABEL,
+                hasWorkKeyAnchor = false,
             )
+            // Apple Books storefronts sell English/German ebooks in IT/ES stores:
+            // require positive language confirmation via synopsis/title for non-English targets!
+            if (!EditionVerifier.verify(
+                    request = normalizedReq,
+                    candidate = candidate,
+                    requirePositiveLanguageEvidence = (lang != "en"),
+                )
+            ) {
+                continue
+            }
+
+            val score = EditionVerifier.scoreVerifiedCandidate(normalizedReq, candidate)
+            if (score > bestScore) {
+                bestScore = score
+                bestEdition = LocalizedEdition(
+                    title = itemTitle,
+                    author = itemAuthor.ifBlank { normalizedReq.author },
+                    isbn = "",
+                    workKey = BookTextMatcher.normalizeWorkKey(normalizedReq.workKey),
+                    coverUrl = art,
+                    language = lang,
+                    sourceLabel = SOURCE_LABEL,
+                )
+            }
         }
-        return null
+        return bestEdition
     }
 
     internal fun parseResults(root: JsonObject, languageHint: String): List<BookSearchResult> {
         val results = root.arr("results") ?: return emptyList()
-        val lang = languageHint.lowercase().take(2).ifBlank { "en" }
+        val hintLang = LanguageDetector.normalizeIsoLanguage(languageHint).ifBlank { "en" }
         val out = ArrayList<BookSearchResult>(results.size)
         for (el in results) {
             val item = el as? JsonObject ?: continue
@@ -97,6 +151,8 @@ class AppleBooksClient(
             if (BookTextMatcher.isSpamOrBoxSetTitle(title)) continue
             val year = HttpJsonClient.extractYear(item.str("releaseDate"))
             val cover = highResArtwork(item.str("artworkUrl100"))
+            val descLang = LanguageDetector.detectLanguageFromSynopsis(item.str("description"))
+            val resolvedLang = descLang.ifBlank { hintLang }
             val tags = item.arr("genres")?.mapNotNull { g ->
                 val text = g.asStr().lowercase()
                 if (text.isNotEmpty() && text != "books") text else null
@@ -108,7 +164,7 @@ class AppleBooksClient(
                     coverUrl = cover,
                     firstPublishYear = year,
                     tags = tags,
-                    language = lang,
+                    language = resolvedLang,
                     sourceLabel = SOURCE_LABEL,
                 ),
             )
@@ -126,12 +182,15 @@ class AppleBooksClient(
                 .replace("http://", "https://")
         }
 
-        private fun countryForLanguage(language: String): String = when (language.lowercase().take(2)) {
+        private fun countryForLanguage(language: String): String = when (LanguageDetector.normalizeIsoLanguage(language)) {
             "it" -> "IT"
             "es" -> "ES"
             "fr" -> "FR"
             "de" -> "DE"
             "pt" -> "PT"
+            "nl" -> "NL"
+            "pl" -> "PL"
+            "sv" -> "SE"
             else -> "US"
         }
     }
